@@ -1,0 +1,236 @@
+"""Create the schema and load demo data.
+
+    python -m app.seed            # uses DATABASE_URL
+
+The price history is generated (90 days of receipts, scans and weekly flyer
+sales) so every screen has something to show. It is fake data.
+"""
+
+from __future__ import annotations
+
+import random
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import psycopg
+
+from . import seed_data as sd
+from .db import connect
+
+SCHEMA = Path(__file__).resolve().parent.parent / "db" / "schema.sql"
+HISTORY_DAYS = 90
+
+# Always on sale "this week", so the demo has deals to show.
+FORCED_SALES = [
+    ("chicken-thighs-1kg", "superc", 0.70),
+    ("sansnom-eggs-12", "maxi", 0.80),
+    ("selection-cheddar-400", "metro", 0.72),
+    ("bananas-1kg", "iga", 0.75),
+    ("barilla-spaghetti-900", "provigo", 0.60),
+]
+
+
+def qc_round(cents: float) -> int:
+    """Shelf-style prices: 4.99, 5.49... (ends in 9)."""
+    return max(9, int(round(cents / 10.0)) * 10 - 1)
+
+
+def flyer_week_start(d: date) -> date:
+    """Quebec flyers run Thursday to Wednesday."""
+    return d - timedelta(days=(d.weekday() - 3) % 7)
+
+
+def availability(product: tuple, store_slug: str, rng: random.Random) -> bool:
+    brand, popularity = product[4], product[9]
+    if brand in sd.STORE_BRANDS:
+        return store_slug in sd.STORE_BRANDS[brand]
+    if popularity == 3:
+        return True
+    return rng.random() > 0.08
+
+
+def generate_reports(now: datetime, seed: int = 42) -> list[dict]:
+    """Every row is one price observation, like a receipt line or a flyer entry."""
+    rng = random.Random(seed)
+    multipliers = {s[0]: s[3] for s in sd.STORES}
+    forced = {(p, s): r for p, s, r in FORCED_SALES}
+    this_week = flyer_week_start(now.date())
+    rows: list[dict] = []
+
+    for product in sd.PRODUCTS:
+        slug, base, popularity = product[0], product[8], product[9]
+        for store_slug in multipliers:
+            if not availability(product, store_slug, rng):
+                continue
+            offset = 1 + rng.uniform(-0.04, 0.04)
+            mode = rng.random()
+            is_forced = (slug, store_slug) in forced
+            sparse = not is_forced and mode < 0.12  # only one report: low confidence
+            stale = not is_forced and 0.12 <= mode < 0.18  # nothing recent: stale
+
+            pair_price = base * multipliers[store_slug] * offset
+
+            def regular_on(day_ago: float, pair_price: float = pair_price) -> int:
+                trend = 1 + 0.05 * (HISTORY_DAYS - day_ago) / HISTORY_DAYS  # prices creep up over time
+                return qc_round(pair_price * trend)
+
+            # Weekly flyer sales.
+            sales: dict[date, tuple[int, date]] = {}
+            week = flyer_week_start((now - timedelta(days=HISTORY_DAYS)).date())
+            while week <= this_week:
+                ratio = None
+                if (slug, store_slug) in forced and week == this_week:
+                    ratio = forced[(slug, store_slug)]
+                elif week != this_week and rng.random() < (0.16 if popularity == 3 else 0.10):
+                    ratio = rng.uniform(0.70, 0.85)
+                if ratio is not None:
+                    day_ago = (now.date() - week).days
+                    price = qc_round(regular_on(day_ago) * ratio)
+                    sales[week] = (price, week + timedelta(days=6))
+                week += timedelta(days=7)
+
+            for week, (price, until) in sales.items():
+                seen = datetime.combine(week, datetime.min.time(), tzinfo=UTC) + timedelta(hours=8)
+                if seen <= now and not stale and not (sparse and week != this_week):
+                    rows.append(
+                        dict(
+                            product=slug,
+                            store=store_slug,
+                            price_cents=price,
+                            kind="sale",
+                            source="flyer",
+                            observed_at=seen,
+                            valid_until=until,
+                        )
+                    )
+
+            # Shopper reports (receipts, barcode scans, manual entries).
+            if sparse:
+                days_ago_list = [rng.uniform(1, 20)]
+            elif stale:
+                days_ago_list = sorted(rng.uniform(40, HISTORY_DAYS) for _ in range(rng.randint(1, 3)))
+            else:
+                gap = {3: (1, 4), 2: (3, 9), 1: (6, 18)}[popularity]
+                days_ago_list = []
+                d = rng.uniform(0, gap[0] + 1)
+                while d < HISTORY_DAYS:
+                    days_ago_list.append(d)
+                    d += rng.uniform(*gap)
+
+            for day_ago in days_ago_list:
+                seen = now - timedelta(days=day_ago)
+                seen = seen.replace(hour=rng.randint(9, 20), minute=rng.randint(0, 59), second=0, microsecond=0)
+                if seen > now:
+                    seen = now - timedelta(minutes=30)
+                week = flyer_week_start(seen.date())
+                source = rng.choices(["receipt", "scan", "manual"], weights=[7, 2, 1])[0]
+                if week in sales and seen.date() <= sales[week][1]:
+                    rows.append(
+                        dict(
+                            product=slug,
+                            store=store_slug,
+                            price_cents=sales[week][0],
+                            kind="sale",
+                            source=source,
+                            observed_at=seen,
+                            valid_until=sales[week][1],
+                        )
+                    )
+                else:
+                    price = regular_on(day_ago)
+                    if rng.random() < 0.08:  # people make typos; the median absorbs them
+                        price = qc_round(price + rng.choice([-50, 50, 100]))
+                    rows.append(
+                        dict(
+                            product=slug,
+                            store=store_slug,
+                            price_cents=price,
+                            kind="regular",
+                            source=source,
+                            observed_at=seen,
+                            valid_until=None,
+                        )
+                    )
+    return rows
+
+
+def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
+    now = now or datetime.now(UTC)
+    conn.execute(SCHEMA.read_text())
+    store_ids: dict[str, int] = {}
+    for slug, name, color, _ in sd.STORES:
+        store_ids[slug] = conn.execute(
+            "INSERT INTO stores (slug, name, color) VALUES (%s, %s, %s) RETURNING id", (slug, name, color)
+        ).fetchone()["id"]
+
+    product_ids: dict[str, int] = {}
+    for i, p in enumerate(sd.PRODUCTS):
+        slug, group, name_en, name_fr, brand, category, size, unit, _, _, emoji, nutri = p
+        brand_store = sd.STORE_BRANDS.get(brand, [None])[0]
+        product_ids[slug] = conn.execute(
+            """INSERT INTO products (slug, group_slug, name_en, name_fr, brand, category, size_value,
+                   size_unit, store_brand_of, barcode, nutriscore, emoji)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (
+                slug,
+                group,
+                name_en,
+                name_fr,
+                brand,
+                category,
+                size,
+                unit,
+                store_ids.get(brand_store) if brand_store else None,
+                f"06{i:010d}",
+                nutri,
+                emoji,
+            ),
+        ).fetchone()["id"]
+
+    with conn.cursor() as cur:
+        with cur.copy(
+            "COPY price_reports (product_id, store_id, price_cents, kind, source, observed_at, valid_until) FROM STDIN"
+        ) as copy:
+            for r in generate_reports(now):
+                copy.write_row(
+                    (
+                        product_ids[r["product"]],
+                        store_ids[r["store"]],
+                        r["price_cents"],
+                        r["kind"],
+                        r["source"],
+                        r["observed_at"],
+                        r["valid_until"],
+                    )
+                )
+
+    for slug, t_en, t_fr, emoji, minutes, servings, tags, ingredients, s_en, s_fr in sd.RECIPES:
+        rid = conn.execute(
+            """INSERT INTO recipes (slug, title_en, title_fr, emoji, minutes, servings, tags, steps_en, steps_fr)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (slug, t_en, t_fr, emoji, minutes, servings, tags, s_en, s_fr),
+        ).fetchone()["id"]
+        for group, qty, pantry in ingredients:
+            conn.execute(
+                "INSERT INTO recipe_ingredients (recipe_id, group_slug, quantity, pantry) VALUES (%s,%s,%s,%s)",
+                (rid, group, qty, pantry),
+            )
+
+    u = sd.DEMO_USER
+    uid = conn.execute(
+        """INSERT INTO users (display_name, lang, neighbourhood, favourite_store_ids)
+           VALUES (%s,%s,%s,%s) RETURNING id""",
+        (u["display_name"], u["lang"], u["neighbourhood"], [store_ids[s] for s in u["favourite_stores"]]),
+    ).fetchone()["id"]
+    for group, qty in sd.DEMO_LIST:
+        conn.execute(
+            "INSERT INTO shopping_list_items (user_id, group_slug, quantity) VALUES (%s,%s,%s)", (uid, group, qty)
+        )
+    conn.commit()
+
+
+if __name__ == "__main__":
+    with connect() as c:
+        seed(c)
+        n = c.execute("SELECT count(*) AS n FROM price_reports").fetchone()["n"]
+        print(f"Seeded {len(sd.PRODUCTS)} products, {len(sd.RECIPES)} recipes, {n} price reports.")

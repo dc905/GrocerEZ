@@ -1,0 +1,17 @@
+[project]
+name = "grocerez-api"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]  # FastAPI's Depends() in defaults is the documented pattern
+
+[tool.ruff.lint.per-file-ignores]
+"app/seed_data.py" = ["E501"]  # one product / recipe per line reads best as a table
