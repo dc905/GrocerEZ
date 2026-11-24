@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import pricing, services, taste
+from .. import dietary, pricing, services, taste
 from ..db import get_conn
 from ..pricing import Ingredient
 
@@ -39,7 +40,34 @@ def recipe_cost(recipe: dict, offers: dict) -> pricing.RecipeCost:
     return pricing.cost_recipe(ingredients, offers, recipe["servings"])
 
 
-def recipe_card(recipe: dict, cost: pricing.RecipeCost, store_map: dict) -> dict:
+def nutrition_inputs(recipe: dict) -> list[tuple[str, float]]:
+    return [(i["group_slug"], float(i["quantity"])) for i in recipe["ingredients"]]
+
+
+def recipe_profile(recipe: dict, infos: dict[str, dietary.GroupInfo]) -> dietary.RecipeProfile:
+    return dietary.recipe_profile(nutrition_inputs(recipe), infos, recipe["servings"])
+
+
+def taste_tags(recipe: dict) -> tuple[str, ...]:
+    """Style tags + one ing:<group> tag per ingredient you'd buy."""
+    return tuple(recipe["tags"]) + tuple(f"ing:{i['group_slug']}" for i in recipe["ingredients"] if not i["pantry"])
+
+
+def blocked_for(recipe: dict, prof: dietary.RecipeProfile, user: dict | None) -> list[str]:
+    if user is None:
+        return []
+    allergies, diets, never = services.user_filters(user)
+    groups = {i["group_slug"] for i in recipe["ingredients"]}
+    return dietary.blocked_reasons(prof.allergens, prof.traces, prof.diets, groups, allergies, diets, never)
+
+
+def recipe_card(
+    recipe: dict,
+    cost: pricing.RecipeCost,
+    store_map: dict,
+    prof: dietary.RecipeProfile,
+    user: dict | None = None,
+) -> dict:
     best = cost.best_single_store
     return {
         "id": recipe["id"],
@@ -49,7 +77,13 @@ def recipe_card(recipe: dict, cost: pricing.RecipeCost, store_map: dict) -> dict
         "emoji": recipe["emoji"],
         "minutes": recipe["minutes"],
         "servings": recipe["servings"],
-        "tags": recipe["tags"],
+        # Diet tags are computed from the ingredients, not hand-written.
+        "tags": list(recipe["tags"]) + [f"diet:{d}" for d in sorted(prof.diets)],
+        "diets": sorted(prof.diets),
+        "allergens": sorted(prof.allergens),
+        "traces": sorted(prof.traces),
+        "nutrition_per_serving": prof.per_serving.rounded(),
+        "blocked_reasons": blocked_for(recipe, prof, user),
         "cost_to_buy_cents": cost.cost_to_buy_cents,
         "cost_per_serving_cents": cost.cost_per_serving_cents,
         "coverage": round(cost.coverage, 2),
@@ -66,6 +100,23 @@ def get_weights(conn: psycopg.Connection, user_id: int) -> dict[str, float]:
     }
 
 
+def save_weights(conn: psycopg.Connection, user_id: int, weights: dict[str, float]) -> None:
+    for tag, w in weights.items():
+        conn.execute(
+            """INSERT INTO user_taste (user_id, tag, weight) VALUES (%s,%s,%s)
+               ON CONFLICT (user_id, tag) DO UPDATE SET weight = EXCLUDED.weight""",
+            (user_id, tag, w),
+        )
+
+
+def taste_json(conn: psycopg.Connection, weights: dict[str, float]) -> dict:
+    """Likes / dislikes, with display names for ingredient tags."""
+    summary = taste.summary(weights)
+    names = services.group_names(conn)
+    slugs = {t[4:] for t in summary["likes"] + summary["dislikes"] if taste.is_ingredient_tag(t)}
+    return {**summary, "names": {s: names[s] for s in slugs if s in names}}
+
+
 def require_user(conn: psycopg.Connection, user_id: int) -> dict:
     user = conn.execute("SELECT * FROM users WHERE id=%s", (user_id,)).fetchone()
     if not user:
@@ -75,25 +126,65 @@ def require_user(conn: psycopg.Connection, user_id: int) -> dict:
 
 @router.get("/users/{user_id}/chef/deck")
 def deck(user_id: int, limit: int = 10, conn: psycopg.Connection = Depends(get_conn)) -> list[dict]:
+    """Meal cards ranked by taste, with ingredient cards mixed in.
+    Meals that break an allergy, a diet or a "never" ingredient are never shown."""
     user = require_user(conn, user_id)
+    allergies, diets, never = services.user_filters(user)
     store_map = services.stores(conn)
     offers, _ = services.group_offers(conn)
+    infos = services.group_infos(conn)
+    group_rows = services.groups(conn)
     recipes = {r["id"]: r for r in load_recipes(conn)}
-    swiped = {r["recipe_id"] for r in conn.execute("SELECT recipe_id FROM swipes WHERE user_id=%s", (user_id,))}
-    order = taste.rank(
-        [taste.RecipeTags(r["id"], tuple(r["tags"])) for r in recipes.values()],
-        get_weights(conn, user_id),
-        swiped,
-        user["diet_tags"],
-    )
-    cards = []
-    for rid in order:
-        cost = recipe_cost(recipes[rid], offers)
-        if cost.coverage >= MIN_COVERAGE:
-            cards.append(recipe_card(recipes[rid], cost, store_map))
-        if len(cards) >= limit:
-            break
-    return cards
+    profiles = {rid: recipe_profile(r, infos) for rid, r in recipes.items()}
+    costs = {rid: recipe_cost(r, offers) for rid, r in recipes.items()}
+
+    hidden = {r["recipe_id"] for r in conn.execute("SELECT recipe_id FROM swipes WHERE user_id=%s", (user_id,))}
+    hidden |= {rid for rid in recipes if blocked_for(recipes[rid], profiles[rid], user)}
+    hidden |= {rid for rid, c in costs.items() if c.coverage < MIN_COVERAGE}
+    weights = get_weights(conn, user_id)
+    meal_ids = taste.rank([taste.RecipeTags(r["id"], taste_tags(r)) for r in recipes.values()], weights, hidden)
+
+    # Ingredient cards: most useful first (used by the most recipes), skipping
+    # ones already answered or that the user can't eat anyway.
+    answered = {
+        r["group_slug"] for r in conn.execute("SELECT group_slug FROM ingredient_swipes WHERE user_id=%s", (user_id,))
+    }
+    usage: dict[str, int] = {}
+    for r in recipes.values():
+        for i in r["ingredients"]:
+            if not i["pantry"]:
+                usage[i["group_slug"]] = usage.get(i["group_slug"], 0) + 1
+    candidates = [
+        slug
+        for slug, row in group_rows.items()
+        if row["swipeable"]
+        and slug not in answered
+        and not dietary.group_blocked_reasons(infos[slug], allergies, diets, never)
+    ]
+    candidates.sort(key=lambda g: (-usage.get(g, 0), g))
+
+    out = []
+    for kind, ref in taste.build_deck(meal_ids, candidates, len(answered), limit):
+        if kind == "meal":
+            rid = int(ref)
+            out.append(
+                {"kind": "meal", "recipe": recipe_card(recipes[rid], costs[rid], store_map, profiles[rid], user)}
+            )
+        else:
+            row = group_rows[str(ref)]
+            out.append(
+                {
+                    "kind": "ingredient",
+                    "ingredient": {
+                        "group_slug": row["slug"],
+                        "name_en": row["name_en"],
+                        "name_fr": row["name_fr"],
+                        "emoji": row["emoji"],
+                        "recipe_count": usage.get(row["slug"], 0),
+                    },
+                }
+            )
+    return out
 
 
 class SwipeIn(BaseModel):
@@ -115,26 +206,65 @@ def swipe(user_id: int, body: SwipeIn, conn: psycopg.Connection = Depends(get_co
     if previous is not None:  # changing your mind undoes the old swipe first
         weights = taste.update_weights(weights, tags, not previous["liked"])
     weights = taste.update_weights(weights, tags, body.liked)
-    for tag, w in weights.items():
-        conn.execute(
-            """INSERT INTO user_taste (user_id, tag, weight) VALUES (%s,%s,%s)
-               ON CONFLICT (user_id, tag) DO UPDATE SET weight = EXCLUDED.weight""",
-            (user_id, tag, w),
-        )
+    save_weights(conn, user_id, weights)
     conn.execute(
         """INSERT INTO swipes (user_id, recipe_id, liked) VALUES (%s,%s,%s)
            ON CONFLICT (user_id, recipe_id) DO UPDATE SET liked = EXCLUDED.liked, created_at = now()""",
         (user_id, body.recipe_id, body.liked),
     )
     conn.commit()
-    return taste.summary(weights)
+    return taste_json(conn, weights)
+
+
+class IngredientSwipeIn(BaseModel):
+    group_slug: str
+    verdict: Literal["like", "dislike", "never"]
+
+
+def _undo_ingredient(weights: dict[str, float], slug: str, verdict: str) -> dict[str, float]:
+    if verdict == "like":
+        return taste.update_ingredient(weights, slug, liked=False)
+    if verdict == "dislike":
+        return taste.update_ingredient(weights, slug, liked=True)
+    return weights  # "never" lives in users.never_groups, handled by the caller
+
+
+@router.post("/users/{user_id}/chef/ingredient")
+def swipe_ingredient(user_id: int, body: IngredientSwipeIn, conn: psycopg.Connection = Depends(get_conn)) -> dict:
+    """Right = like, left = dislike, "never" = hard filter (strong dislike or allergy you didn't list)."""
+    user = require_user(conn, user_id)
+    if body.group_slug not in services.groups(conn):
+        raise HTTPException(422, "Unknown ingredient")
+    weights = get_weights(conn, user_id)
+    previous = conn.execute(
+        "SELECT verdict FROM ingredient_swipes WHERE user_id=%s AND group_slug=%s", (user_id, body.group_slug)
+    ).fetchone()
+    never = [g for g in user["never_groups"] if g != body.group_slug]
+    if previous:
+        weights = _undo_ingredient(weights, body.group_slug, previous["verdict"])
+    if body.verdict == "never":
+        never.append(body.group_slug)
+    else:
+        weights = taste.update_ingredient(weights, body.group_slug, liked=body.verdict == "like")
+    conn.execute("UPDATE users SET never_groups=%s WHERE id=%s", (never, user_id))
+    save_weights(conn, user_id, weights)
+    conn.execute(
+        """INSERT INTO ingredient_swipes (user_id, group_slug, verdict) VALUES (%s,%s,%s)
+           ON CONFLICT (user_id, group_slug) DO UPDATE SET verdict = EXCLUDED.verdict, created_at = now()""",
+        (user_id, body.group_slug, body.verdict),
+    )
+    conn.commit()
+    return taste_json(conn, weights)
 
 
 @router.post("/users/{user_id}/chef/reset")
 def reset(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
+    """Forget swipes and learned taste. "Never" ingredients are kept: they're
+    safety settings, removed one by one from the profile."""
     require_user(conn, user_id)
     conn.execute("DELETE FROM swipes WHERE user_id=%s", (user_id,))
     conn.execute("DELETE FROM user_taste WHERE user_id=%s", (user_id,))
+    conn.execute("DELETE FROM ingredient_swipes WHERE user_id=%s AND verdict <> 'never'", (user_id,))
     conn.commit()
     return {"ok": True}
 
@@ -142,7 +272,6 @@ def reset(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
 @router.get("/users/{user_id}/chef/plan")
 def week_plan(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
     """Meals liked in the last 7 days = this week's plan."""
-    require_user(conn, user_id)
     since = services.now_utc() - timedelta(days=7)
     ids = [
         r["recipe_id"]
@@ -151,14 +280,20 @@ def week_plan(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dic
             (user_id, since),
         )
     ]
+    user = require_user(conn, user_id)
     store_map = services.stores(conn)
     offers, _ = services.group_offers(conn)
+    infos = services.group_infos(conn)
     recipes = {r["id"]: r for r in load_recipes(conn, ids)}
-    cards = [recipe_card(recipes[i], recipe_cost(recipes[i], offers), store_map) for i in ids if i in recipes]
+    cards = [
+        recipe_card(recipes[i], recipe_cost(recipes[i], offers), store_map, recipe_profile(recipes[i], infos), user)
+        for i in ids
+        if i in recipes
+    ]
     return {
         "meals": cards,
         "total_to_buy_cents": sum(c["cost_to_buy_cents"] for c in cards),
-        "taste": taste.summary(get_weights(conn, user_id)),
+        "taste": taste_json(conn, get_weights(conn, user_id)),
     }
 
 
@@ -169,7 +304,8 @@ def remove_from_plan(user_id: int, recipe_id: int, conn: psycopg.Connection = De
 
 
 @router.get("/recipes/{recipe_id}")
-def recipe_detail(recipe_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
+def recipe_detail(recipe_id: int, user_id: int | None = None, conn: psycopg.Connection = Depends(get_conn)) -> dict:
+    """Pass user_id to get blocked_reasons (allergy / diet warnings) for that user."""
     found = load_recipes(conn, [recipe_id])
     if not found:
         raise HTTPException(404, "Recipe not found")
@@ -177,6 +313,8 @@ def recipe_detail(recipe_id: int, conn: psycopg.Connection = Depends(get_conn)) 
     store_map = services.stores(conn)
     offers, prods = services.group_offers(conn)
     names = services.group_names(conn)
+    infos = services.group_infos(conn)
+    user = require_user(conn, user_id) if user_id is not None else None
     cost = recipe_cost(recipe, offers)
     lines = []
     for line in cost.lines:
@@ -203,7 +341,7 @@ def recipe_detail(recipe_id: int, conn: psycopg.Connection = Depends(get_conn)) 
             }
         )
     return {
-        **recipe_card(recipe, cost, store_map),
+        **recipe_card(recipe, cost, store_map, recipe_profile(recipe, infos), user),
         "steps_en": recipe["steps_en"],
         "steps_fr": recipe["steps_fr"],
         "lines": lines,

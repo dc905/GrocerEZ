@@ -161,3 +161,17 @@ def test_list_plan_handles_items_nobody_sells():
     assert plan.missing_everywhere == ["unicorn"]
     assert plan.best_store == (1, 1000)
     assert plan.best_pair is None
+
+
+# ---------------------------------------------------------------- savings
+
+
+def test_reference_price_is_the_average_not_the_max():
+    assert pricing.reference_price([400, 500, 600]) == 500
+    assert pricing.reference_price([]) is None
+
+
+def test_purchase_savings_never_negative():
+    assert pricing.purchase_savings(400, 500, quantity=2) == 200
+    assert pricing.purchase_savings(600, 500) == 0
+    assert pricing.purchase_savings(400, None) == 0

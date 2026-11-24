@@ -6,8 +6,8 @@
 -- computed from those rows (see app/pricing.py), the same way Glassdoor
 -- shows a salary together with how many people reported it.
 
-DROP TABLE IF EXISTS shopping_list_items, swipes, user_taste, users,
-    recipe_ingredients, recipes, price_reports, products, stores CASCADE;
+DROP TABLE IF EXISTS purchases, ingredient_swipes, shopping_list_items, swipes, user_taste, users,
+    recipe_ingredients, recipes, price_reports, products, ingredient_groups, stores CASCADE;
 
 CREATE TABLE stores (
     id          SERIAL PRIMARY KEY,
@@ -16,12 +16,33 @@ CREATE TABLE stores (
     color       TEXT NOT NULL            -- brand colour used by the app
 );
 
+-- An ingredient group = products that can replace each other ("milk-2pct").
+-- Allergens and nutrition live here, so recipes and diets are computed from them.
+-- Nutrition is per 100 g / 100 ml, or per unit when unit = 'unit'.
+CREATE TABLE ingredient_groups (
+    slug        TEXT PRIMARY KEY,
+    name_en     TEXT NOT NULL,
+    name_fr     TEXT NOT NULL,
+    emoji       TEXT NOT NULL,
+    category    TEXT NOT NULL,
+    unit        TEXT NOT NULL CHECK (unit IN ('g', 'ml', 'unit')),
+    animal      TEXT CHECK (animal IN ('meat', 'fish', 'dairy', 'egg')),
+    allergens   TEXT[] NOT NULL DEFAULT '{}',
+    traces      TEXT[] NOT NULL DEFAULT '{}',   -- "may contain"
+    kcal        REAL NOT NULL,
+    carbs_g     REAL NOT NULL,
+    sugars_g    REAL NOT NULL,
+    fibre_g     REAL NOT NULL,
+    protein_g   REAL NOT NULL,
+    swipeable   BOOLEAN NOT NULL DEFAULT true   -- shown as an ingredient card in Chef
+);
+
 CREATE TABLE products (
     id              SERIAL PRIMARY KEY,
     slug            TEXT NOT NULL UNIQUE,
     -- Products that can replace each other share a group (e.g. "milk-2pct").
     -- Recipes point at groups, so the app can pick the cheapest product.
-    group_slug      TEXT NOT NULL,
+    group_slug      TEXT NOT NULL REFERENCES ingredient_groups (slug),
     name_en         TEXT NOT NULL,
     name_fr         TEXT NOT NULL,
     brand           TEXT NOT NULL,
@@ -58,7 +79,8 @@ CREATE TABLE recipes (
     emoji         TEXT NOT NULL,
     minutes       INT NOT NULL,
     servings      INT NOT NULL CHECK (servings > 0),
-    -- Tags drive the swipe "taste" model: cuisine:*, protein:*, time:*, diet:*
+    -- Tags drive the swipe "taste" model: cuisine:*, protein:*, time:*, style:*
+    -- (diets and allergens are computed from the ingredients, never hand-tagged)
     tags          TEXT[] NOT NULL DEFAULT '{}',
     steps_en      TEXT[] NOT NULL DEFAULT '{}',
     steps_fr      TEXT[] NOT NULL DEFAULT '{}'
@@ -66,7 +88,7 @@ CREATE TABLE recipes (
 
 CREATE TABLE recipe_ingredients (
     recipe_id   INT NOT NULL REFERENCES recipes (id) ON DELETE CASCADE,
-    group_slug  TEXT NOT NULL,
+    group_slug  TEXT NOT NULL REFERENCES ingredient_groups (slug),
     quantity    NUMERIC(10, 2) NOT NULL,   -- in the group's size_unit
     pantry      BOOLEAN NOT NULL DEFAULT false, -- salt, oil...: not counted in cost to buy
     PRIMARY KEY (recipe_id, group_slug)
@@ -77,7 +99,9 @@ CREATE TABLE users (
     display_name    TEXT NOT NULL,
     lang            TEXT NOT NULL DEFAULT 'fr' CHECK (lang IN ('fr', 'en')),
     neighbourhood   TEXT,
-    diet_tags       TEXT[] NOT NULL DEFAULT '{}',   -- e.g. {vegetarian}
+    allergies       TEXT[] NOT NULL DEFAULT '{}',   -- hard filter, see app/dietary.py
+    diets           TEXT[] NOT NULL DEFAULT '{}',   -- vegetarian, gluten-free, low-carb...
+    never_groups    TEXT[] NOT NULL DEFAULT '{}',   -- ingredients swiped "never"
     favourite_store_ids INT[] NOT NULL DEFAULT '{}'
 );
 
@@ -99,9 +123,33 @@ CREATE TABLE swipes (
 CREATE TABLE shopping_list_items (
     id          SERIAL PRIMARY KEY,
     user_id     INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    group_slug  TEXT NOT NULL,
+    group_slug  TEXT NOT NULL REFERENCES ingredient_groups (slug),
     quantity    INT NOT NULL DEFAULT 1 CHECK (quantity > 0),  -- number of packs
     checked     BOOLEAN NOT NULL DEFAULT false,
     recipe_id   INT REFERENCES recipes (id) ON DELETE SET NULL,
     UNIQUE (user_id, group_slug)
 );
+
+CREATE TABLE ingredient_swipes (
+    user_id     INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    group_slug  TEXT NOT NULL REFERENCES ingredient_groups (slug),
+    verdict     TEXT NOT NULL CHECK (verdict IN ('like', 'dislike', 'never')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, group_slug)
+);
+
+-- Something the user bought. For now created by checking an item off the list
+-- (source 'list'); receipt scanning will add rows with source 'receipt'.
+CREATE TABLE purchases (
+    id               BIGSERIAL PRIMARY KEY,
+    user_id          INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    list_item_id     INT UNIQUE REFERENCES shopping_list_items (id) ON DELETE SET NULL,
+    group_slug       TEXT NOT NULL REFERENCES ingredient_groups (slug),
+    store_id         INT NOT NULL REFERENCES stores (id),
+    quantity         INT NOT NULL CHECK (quantity > 0),
+    paid_cents       INT NOT NULL CHECK (paid_cents > 0),     -- per pack
+    reference_cents  INT NOT NULL CHECK (reference_cents > 0), -- average across stores, per pack
+    source           TEXT NOT NULL CHECK (source IN ('list', 'receipt')),
+    purchased_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX purchases_user_idx ON purchases (user_id, purchased_at DESC);

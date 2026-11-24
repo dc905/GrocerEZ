@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 
 from . import pricing
+from .dietary import GroupInfo
 from .pricing import Offer, Report, StorePrice
 
 
@@ -82,19 +83,39 @@ def cheapest_by_group(offers: dict[str, list[Offer]]) -> dict[str, dict[int, Off
     return out
 
 
+def groups(conn: psycopg.Connection) -> dict[str, dict]:
+    """Every ingredient group with names, allergens and nutrition."""
+    return {r["slug"]: r for r in conn.execute("SELECT * FROM ingredient_groups ORDER BY slug")}
+
+
 def group_names(conn: psycopg.Connection) -> dict[str, dict]:
-    """A readable name for each group (taken from its national-brand product if any)."""
-    names: dict[str, dict] = {}
-    for p in products(conn):
-        g = p["group_slug"]
-        if g not in names or p["store_brand_of"] is None:
-            names[g] = {
-                "name_en": p["name_en"],
-                "name_fr": p["name_fr"],
-                "emoji": p["emoji"],
-                "category": p["category"],
-            }
-    return names
+    return {
+        slug: {"name_en": g["name_en"], "name_fr": g["name_fr"], "emoji": g["emoji"], "category": g["category"]}
+        for slug, g in groups(conn).items()
+    }
+
+
+def group_info(row: dict) -> GroupInfo:
+    return GroupInfo(
+        slug=row["slug"],
+        unit=row["unit"],
+        animal=row["animal"],
+        allergens=tuple(row["allergens"]),
+        traces=tuple(row["traces"]),
+        kcal=row["kcal"],
+        carbs_g=row["carbs_g"],
+        sugars_g=row["sugars_g"],
+        fibre_g=row["fibre_g"],
+        protein_g=row["protein_g"],
+    )
+
+
+def group_infos(conn: psycopg.Connection) -> dict[str, GroupInfo]:
+    return {slug: group_info(g) for slug, g in groups(conn).items()}
+
+
+def user_filters(user: dict) -> tuple[list[str], list[str], list[str]]:
+    return list(user["allergies"]), list(user["diets"]), list(user["never_groups"])
 
 
 def store_price_json(sp: StorePrice, store: dict, product: dict) -> dict:

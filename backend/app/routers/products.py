@@ -71,6 +71,7 @@ def product_detail(product_id: int, conn: psycopg.Connection = Depends(get_conn)
         (product["group_slug"],),
     ).fetchall()
 
+    group = services.groups(conn)[product["group_slug"]]
     priced_ids = {sp.store_id for sp in by_store}
     recent = [r for r in reports if (now - r.observed_at) <= timedelta(days=30)]
     return {
@@ -87,6 +88,15 @@ def product_detail(product_id: int, conn: psycopg.Connection = Depends(get_conn)
         "history": pricing.weekly_history(reports, now, 12),
         "alternatives": alternatives,
         "used_in": used_in,
+        "group": {
+            "slug": group["slug"],
+            "allergens": group["allergens"],
+            "traces": group["traces"],
+            "animal": group["animal"],
+            # Nutrition per 100 g / 100 ml, or per unit. Approximate generic values for now.
+            "nutrition_basis": group["unit"],
+            "nutrition": {k: group[k] for k in ("kcal", "carbs_g", "sugars_g", "fibre_g", "protein_g")},
+        },
     }
 
 

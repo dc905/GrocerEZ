@@ -371,3 +371,23 @@ def plan_list(items: dict[str, int], cheapest: dict[str, dict[int, int]]) -> Lis
         recommend_pair=recommend,
         missing_everywhere=missing,
     )
+
+
+# --------------------------------------------------------------------------
+# Savings: what using GrocerEZ actually saved you
+# --------------------------------------------------------------------------
+
+
+def reference_price(per_store_cents: list[int]) -> int | None:
+    """The price you'd pay "without GrocerEZ": the average across the stores
+    that sell it. Deliberately not the most expensive store, so savings aren't inflated."""
+    if not per_store_cents:
+        return None
+    return round(sum(per_store_cents) / len(per_store_cents))
+
+
+def purchase_savings(paid_cents: int, reference_cents: int | None, quantity: int = 1) -> int:
+    """Never negative: paying more than average isn't counted as "savings" either way."""
+    if reference_cents is None:
+        return 0
+    return max(0, reference_cents - paid_cents) * quantity

@@ -6,9 +6,9 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from .. import pricing, services, taste
+from .. import dietary, pricing, services
 from ..db import get_conn
-from .chef import get_weights, require_user
+from .chef import get_weights, require_user, taste_json
 
 router = APIRouter(tags=["users"])
 
@@ -25,11 +25,15 @@ def profile_json(conn: psycopg.Connection, user: dict) -> dict:
     swipes = conn.execute(
         "SELECT count(*) FILTER (WHERE liked) AS liked, count(*) AS total FROM swipes WHERE user_id=%s", (user["id"],)
     ).fetchone()
+    names = services.group_names(conn)
     return {
         **user,
         "contributions": contributions,
         "swipes": swipes,
-        "taste": taste.summary(get_weights(conn, user["id"])),
+        "taste": taste_json(conn, get_weights(conn, user["id"])),
+        "never_names": {g: names[g] for g in user["never_groups"] if g in names},
+        "options": {"allergies": list(dietary.ALLERGENS), "diets": list(dietary.DIETS)},
+        "thresholds": {"low_carb_max_g": dietary.LOW_CARB_MAX_G, "low_sugar_max_g": dietary.LOW_SUGAR_MAX_G},
     }
 
 
@@ -42,7 +46,9 @@ class ProfilePatch(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=60)
     lang: str | None = Field(default=None, pattern="^(fr|en)$")
     neighbourhood: str | None = None
-    diet_tags: list[str] | None = None
+    allergies: list[str] | None = None
+    diets: list[str] | None = None
+    never_groups: list[str] | None = None
     favourite_store_ids: list[int] | None = None
 
 
@@ -50,10 +56,22 @@ class ProfilePatch(BaseModel):
 def update_profile(user_id: int, body: ProfilePatch, conn: psycopg.Connection = Depends(get_conn)) -> dict:
     require_user(conn, user_id)
     changes = body.model_dump(exclude_none=True)
-    if "diet_tags" in changes:
-        unknown = set(changes["diet_tags"]) - set(taste.DIET_REQUIREMENTS)
-        if unknown:
-            raise HTTPException(422, f"Unknown diet tags: {sorted(unknown)}")
+    allowed = {
+        "allergies": set(dietary.ALLERGENS),
+        "diets": set(dietary.DIETS),
+        "never_groups": set(services.groups(conn)),
+    }
+    for field, valid in allowed.items():
+        if field in changes:
+            unknown = set(changes[field]) - valid
+            if unknown:
+                raise HTTPException(422, f"Unknown {field}: {sorted(unknown)}")
+            changes[field] = sorted(set(changes[field]))
+    if "never_groups" in changes:  # keep the Chef swipe history in sync
+        conn.execute(
+            "DELETE FROM ingredient_swipes WHERE user_id=%s AND verdict='never' AND NOT (group_slug = ANY(%s))",
+            (user_id, changes["never_groups"]),
+        )
     for column, value in changes.items():  # column names come from the model, not the user
         conn.execute(f"UPDATE users SET {column} = %s WHERE id = %s", (value, user_id))
     conn.commit()
@@ -189,15 +207,66 @@ class ListItemPatch(BaseModel):
 def update_list_item(
     user_id: int, item_id: int, body: ListItemPatch, conn: psycopg.Connection = Depends(get_conn)
 ) -> dict:
+    before = conn.execute("SELECT * FROM shopping_list_items WHERE id=%s AND user_id=%s", (item_id, user_id)).fetchone()
+    if not before:
+        raise HTTPException(404, "Item not found")
+    plan_store = None
+    if body.checked and not before["checked"]:
+        # Where the plan sent you, computed BEFORE the item leaves the open list.
+        plan_store = next((i["plan_store"] for i in build_list(conn, user_id)["items"] if i["id"] == item_id), None)
     row = conn.execute(
         """UPDATE shopping_list_items SET quantity = COALESCE(%s, quantity), checked = COALESCE(%s, checked)
-           WHERE id=%s AND user_id=%s RETURNING id""",
+           WHERE id=%s AND user_id=%s RETURNING *""",
         (body.quantity, body.checked, item_id, user_id),
     ).fetchone()
-    if not row:
-        raise HTTPException(404, "Item not found")
+    if body.checked and not before["checked"]:
+        record_purchase(conn, user_id, row, plan_store)
+    elif body.checked is False and before["checked"]:
+        conn.execute("DELETE FROM purchases WHERE list_item_id=%s", (item_id,))
     conn.commit()
     return build_list(conn, user_id)
+
+
+def record_purchase(conn: psycopg.Connection, user_id: int, item: dict, plan_store: dict | None) -> None:
+    """Checking an item off = "I bought it where GrocerEZ said". Savings are
+    measured against the average price across stores (see pricing.reference_price)."""
+    offers, _ = services.group_offers(conn)
+    per_store = services.cheapest_by_group(offers).get(item["group_slug"], {})
+    reference = pricing.reference_price([o.price_cents for o in per_store.values()])
+    if plan_store is None or reference is None:
+        return  # no price known: nothing to measure
+    conn.execute(
+        """INSERT INTO purchases (user_id, list_item_id, group_slug, store_id, quantity, paid_cents, reference_cents,
+               source) VALUES (%s,%s,%s,%s,%s,%s,%s,'list')
+           ON CONFLICT (list_item_id) DO NOTHING""",
+        (
+            user_id,
+            item["id"],
+            item["group_slug"],
+            plan_store["store_id"],
+            item["quantity"],
+            plan_store["price_cents"],
+            reference,
+        ),
+    )
+
+
+def savings_json(conn: psycopg.Connection, user_id: int) -> dict:
+    rows = conn.execute(
+        "SELECT paid_cents, reference_cents, quantity, purchased_at FROM purchases WHERE user_id=%s", (user_id,)
+    ).fetchall()
+    now = services.now_utc()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    def total(rs: list[dict]) -> int:
+        return sum(pricing.purchase_savings(r["paid_cents"], r["reference_cents"], r["quantity"]) for r in rs)
+
+    return {
+        "total_cents": total(rows),
+        "month_cents": total([r for r in rows if r["purchased_at"] >= month_start]),
+        "purchases": len(rows),
+        "since": min((r["purchased_at"] for r in rows), default=None),
+    }
 
 
 @router.delete("/users/{user_id}/list/{item_id}", status_code=204)
@@ -230,9 +299,13 @@ def home(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
         )
     }
 
+    infos = services.group_infos(conn)
+    allergies, diets, never = services.user_filters(user)
     deals = []
     for pid, sps in prices.items():
         p = prods[pid]
+        if dietary.group_blocked_reasons(infos.get(p["group_slug"]), allergies, diets, never):
+            continue  # never advertise something you can't or won't eat
         for sp in sps:
             if sp.kind == "sale" and sp.savings_cents > 0:
                 deals.append(
@@ -249,6 +322,7 @@ def home(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
     return {
         "user": {"id": user["id"], "display_name": user["display_name"], "lang": user["lang"]},
         "deals": deals[:12],
+        "savings": savings_json(conn, user_id),
         "basket": lst["plan"],
         "list_count": len([i for i in lst["items"] if not i["checked"]]),
         "stats": {

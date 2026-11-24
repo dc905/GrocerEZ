@@ -14,6 +14,7 @@ from pathlib import Path
 
 import psycopg
 
+from . import pricing
 from . import seed_data as sd
 from .db import connect
 
@@ -164,6 +165,30 @@ def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
             "INSERT INTO stores (slug, name, color) VALUES (%s, %s, %s) RETURNING id", (slug, name, color)
         ).fetchone()["id"]
 
+    for slug, g in sd.GROUPS.items():
+        (
+            name_en,
+            name_fr,
+            emoji,
+            category,
+            unit,
+            animal,
+            allergens,
+            traces,
+            kcal,
+            carbs,
+            sugars,
+            fibre,
+            protein,
+            swipe,
+        ) = g
+        conn.execute(
+            """INSERT INTO ingredient_groups (slug, name_en, name_fr, emoji, category, unit, animal, allergens, traces,
+                   kcal, carbs_g, sugars_g, fibre_g, protein_g, swipeable)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (slug, *g),
+        )
+
     product_ids: dict[str, int] = {}
     for i, p in enumerate(sd.PRODUCTS):
         slug, group, name_en, name_fr, brand, category, size, unit, _, _, emoji, nutri = p
@@ -192,7 +217,8 @@ def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
         with cur.copy(
             "COPY price_reports (product_id, store_id, price_cents, kind, source, observed_at, valid_until) FROM STDIN"
         ) as copy:
-            for r in generate_reports(now):
+            reports = generate_reports(now)
+            for r in reports:
                 copy.write_row(
                     (
                         product_ids[r["product"]],
@@ -209,7 +235,7 @@ def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
         rid = conn.execute(
             """INSERT INTO recipes (slug, title_en, title_fr, emoji, minutes, servings, tags, steps_en, steps_fr)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (slug, t_en, t_fr, emoji, minutes, servings, tags, s_en, s_fr),
+            (slug, t_en, t_fr, emoji, minutes, servings, [t for t in tags if not t.startswith("diet:")], s_en, s_fr),
         ).fetchone()["id"]
         for group, qty, pantry in ingredients:
             conn.execute(
@@ -227,7 +253,60 @@ def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
         conn.execute(
             "INSERT INTO shopping_list_items (user_id, group_slug, quantity) VALUES (%s,%s,%s)", (uid, group, qty)
         )
+    for row in demo_purchases(reports, now):
+        conn.execute(
+            """INSERT INTO purchases (user_id, group_slug, store_id, quantity, paid_cents, reference_cents, source,
+                   purchased_at) VALUES (%s,%s,%s,%s,%s,%s,'list',%s)""",
+            (uid, row["group"], store_ids[row["store"]], row["quantity"], row["paid"], row["reference"], row["at"]),
+        )
     conn.commit()
+
+
+def demo_purchases(reports: list[dict], now: datetime, count: int = 24, seed: int = 7) -> list[dict]:
+    """Fake shopping history for the demo user, so the savings card has numbers.
+    Each purchase is the cheapest price that day vs the average across stores."""
+    rng = random.Random(seed)
+    group_of = {p[0]: p[1] for p in sd.PRODUCTS}
+    by_group: dict[str, list[pricing.Report]] = {}
+    product_of: dict[int, str] = {}
+    for r in reports:
+        rep = pricing.Report(
+            sd_store_index(r["store"]), r["price_cents"], r["kind"], r["source"], r["observed_at"], r["valid_until"]
+        )
+        by_group.setdefault(group_of[r["product"]], []).append(rep)
+        product_of[id(rep)] = r["product"]
+    stores = [s[0] for s in sd.STORES]
+    groups = [g for g, _ in sd.DEMO_LIST] + ["broccoli", "onions", "pasta", "yogurt-greek", "ground-beef"]
+    out = []
+    for _ in range(count):
+        group = rng.choice(groups)
+        at = now - timedelta(days=rng.uniform(1, 75))
+        per_store: dict[int, int] = {}
+        # cheapest pack in the group at each store on that day
+        products: dict[str, list[pricing.Report]] = {}
+        for rep in by_group[group]:
+            products.setdefault(product_of[id(rep)], []).append(rep)
+        for reps in products.values():
+            for sp in pricing.prices_by_store(reps, at):
+                per_store[sp.store_id] = min(per_store.get(sp.store_id, sp.price_cents), sp.price_cents)
+        if len(per_store) < 2:
+            continue
+        store_idx, paid = min(per_store.items(), key=lambda kv: kv[1])
+        out.append(
+            dict(
+                group=group,
+                store=stores[store_idx],
+                quantity=rng.choice([1, 1, 1, 2]),
+                paid=paid,
+                reference=pricing.reference_price(list(per_store.values())),
+                at=at,
+            )
+        )
+    return out
+
+
+def sd_store_index(slug: str) -> int:
+    return [s[0] for s in sd.STORES].index(slug)
 
 
 if __name__ == "__main__":
