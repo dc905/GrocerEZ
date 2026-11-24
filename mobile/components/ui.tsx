@@ -20,6 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { API_URL } from '@/lib/api';
 import { haptic } from '@/lib/haptics';
 import { useLang } from '@/lib/i18n';
 import { colors, confidenceColors, radius, shadow, space } from '@/lib/theme';
@@ -356,6 +357,8 @@ export function ErrorState({ error, onRetry }: { error: Error; onRetry: () => vo
         {t('errorHint')}
         {'\n'}
         {error.message}
+        {'\n\n'}
+        EXPO_PUBLIC_API_URL = {API_URL}
       </Muted>
       <Button title={t('retry')} icon="refresh" onPress={onRetry} />
     </View>
