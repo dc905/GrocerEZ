@@ -1,11 +1,14 @@
 import { Tabs } from 'expo-router';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
+import { Icon, type IconName } from '@/components/ui';
+import { haptic } from '@/lib/haptics';
 import { useLang } from '@/lib/i18n';
-import { colors } from '@/lib/theme';
+import { colors, fonts, shadow } from '@/lib/theme';
 
-function Icon({ emoji, focused }: { emoji: string; focused: boolean }) {
-  return <Text style={{ fontSize: 22, opacity: focused ? 1 : 0.55 }}>{emoji}</Text>;
+function TabIcon({ name, focused }: { name: IconName; focused: boolean }) {
+  const outline = `${name}-outline` as IconName;
+  return <Icon name={focused ? name : outline} size={23} color={focused ? colors.primary : colors.faint} />;
 }
 
 /** The raised centre button for Scan. */
@@ -13,17 +16,19 @@ function ScanIcon({ focused }: { focused: boolean }) {
   return (
     <View
       style={{
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        marginTop: -22,
-        backgroundColor: focused ? colors.primary : colors.accent,
+        width: 58,
+        height: 58,
+        borderRadius: 29,
+        marginTop: -26,
+        backgroundColor: focused ? colors.primaryDark : colors.primary,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 4,
-        borderColor: colors.bg,
+        borderColor: colors.card,
+        ...shadow,
+        shadowOpacity: 0.18,
       }}>
-      <Text style={{ fontSize: 24 }}>📷</Text>
+      <Icon name="scan" size={26} color="#fff" />
     </View>
   );
 }
@@ -32,32 +37,42 @@ export default function TabLayout() {
   const { t } = useLang();
   return (
     <Tabs
+      screenListeners={{ tabPress: () => haptic.tap() }}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-        tabBarLabelStyle: { fontWeight: '600' },
+        tabBarInactiveTintColor: colors.faint,
+        tabBarStyle: {
+          backgroundColor: colors.card,
+          borderTopWidth: 0,
+          height: 84,
+          paddingTop: 6,
+          ...shadow,
+          shadowOffset: { width: 0, height: -4 },
+        },
+        tabBarLabelStyle: { fontFamily: fonts['600'], fontSize: 11 },
+        animation: 'shift',
       }}>
+      {/* Order: Home · Compare · Scan · Chef · List */}
       <Tabs.Screen
         name="index"
-        options={{ title: t('tabHome'), tabBarIcon: ({ focused }) => <Icon emoji="🏠" focused={focused} /> }}
+        options={{ title: t('tabHome'), tabBarIcon: ({ focused }) => <TabIcon name="home" focused={focused} /> }}
       />
       <Tabs.Screen
-        name="chef"
-        options={{ title: t('tabChef'), tabBarIcon: ({ focused }) => <Icon emoji="👨‍🍳" focused={focused} /> }}
+        name="compare"
+        options={{ title: t('tabCompare'), tabBarIcon: ({ focused }) => <TabIcon name="search" focused={focused} /> }}
       />
       <Tabs.Screen
         name="scan"
         options={{ title: t('tabScan'), tabBarIcon: ({ focused }) => <ScanIcon focused={focused} /> }}
       />
       <Tabs.Screen
-        name="compare"
-        options={{ title: t('tabCompare'), tabBarIcon: ({ focused }) => <Icon emoji="🔍" focused={focused} /> }}
+        name="chef"
+        options={{ title: t('tabChef'), tabBarIcon: ({ focused }) => <TabIcon name="restaurant" focused={focused} /> }}
       />
       <Tabs.Screen
         name="list"
-        options={{ title: t('tabList'), tabBarIcon: ({ focused }) => <Icon emoji="📝" focused={focused} /> }}
+        options={{ title: t('tabList'), tabBarIcon: ({ focused }) => <TabIcon name="list" focused={focused} /> }}
       />
     </Tabs>
   );

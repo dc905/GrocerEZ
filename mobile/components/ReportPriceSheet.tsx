@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, Switch, TextInput, View } from 'react-native';
+
+import { Text } from '@/components/Text';
 
 import { api } from '@/lib/api';
 import { parsePrice } from '@/lib/price-input';
@@ -39,7 +41,10 @@ export function ReportPriceSheet({
     setText('');
     setSale(false);
     setError(null);
-    api.stores().then(setStores).catch(() => {});
+    api
+      .stores()
+      .then(setStores)
+      .catch(() => {});
   }, [visible, initialStoreId]);
 
   async function send() {

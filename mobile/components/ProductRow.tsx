@@ -1,26 +1,40 @@
 import { router } from 'expo-router';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { money, productName, unitPrice } from '@/lib/format';
 import { useLang } from '@/lib/i18n';
 import { colors, space } from '@/lib/theme';
 import type { ProductSummary } from '@/lib/types';
 
-import { Muted, Row, SalePill, styles } from './ui';
+import { Text } from './Text';
+import { Muted, PressableScale, Row, SalePill, styles } from './ui';
+
+export function EmojiTile({ emoji, size = 48, bg = colors.bg }: { emoji: string; size?: number; bg?: string }) {
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.3,
+        backgroundColor: bg,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}>
+      <Text style={{ fontSize: size * 0.56 }}>{emoji}</Text>
+    </View>
+  );
+}
 
 export function ProductRow({ product, subtitle }: { product: ProductSummary; subtitle?: string }) {
   const { lang, t } = useLang();
   const best = product.best;
   return (
-    <Pressable
+    <PressableScale
       onPress={() => router.push(`/product/${product.id}`)}
-      style={({ pressed }) => [
-        styles.card,
-        { flexDirection: 'row', alignItems: 'center', gap: space(3), opacity: pressed ? 0.7 : 1 },
-      ]}>
-      <Text style={{ fontSize: 30 }}>{product.emoji}</Text>
+      style={[styles.card, { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingVertical: space(3) }]}>
+      <EmojiTile emoji={product.emoji} />
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ fontWeight: '700', color: colors.text }} numberOfLines={1}>
+        <Text style={{ fontWeight: '700', color: colors.text, fontSize: 15 }} numberOfLines={2}>
           {productName(product, lang)}
         </Text>
         <Muted numberOfLines={1}>
@@ -35,21 +49,23 @@ export function ProductRow({ product, subtitle }: { product: ProductSummary; sub
         ) : null}
       </View>
       {best ? (
-        <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <View style={{ alignItems: 'flex-end', gap: 3 }}>
           {best.kind === 'sale' ? <SalePill /> : null}
           <Row style={{ gap: space(1.5) }}>
             {best.kind === 'sale' && best.regular_cents ? (
               <Text style={styles.strike}>{money(best.regular_cents, lang)}</Text>
             ) : null}
-            <Text style={styles.price}>{money(best.price_cents, lang)}</Text>
+            <Text style={[styles.price, best.kind === 'sale' && { color: colors.accent }]}>
+              {money(best.price_cents, lang)}
+            </Text>
           </Row>
-          <Muted>
+          <Muted style={{ fontSize: 12 }}>
             {best.store_name} · {unitPrice(best.unit_price_cents, best.unit_label, lang)}
           </Muted>
         </View>
       ) : (
         <Muted>—</Muted>
       )}
-    </Pressable>
+    </PressableScale>
   );
 }

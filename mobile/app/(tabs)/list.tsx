@@ -1,8 +1,27 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, View } from 'react-native';
+
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, Card, ErrorState, H1, H2, Loading, MascotSpot, Muted, Row, Screen, StoreDot } from '@/components/ui';
+import { Text } from '@/components/Text';
+
+import { EmojiTile } from '@/components/ProductRow';
+import {
+  Appear,
+  Button,
+  Card,
+  ErrorState,
+  H1,
+  H2,
+  Icon,
+  Loading,
+  MascotSpot,
+  Muted,
+  Row,
+  Screen,
+  StoreDot,
+} from '@/components/ui';
+import { haptic } from '@/lib/haptics';
 import { api } from '@/lib/api';
 import { money, productName } from '@/lib/format';
 import { useLang } from '@/lib/i18n';
@@ -24,24 +43,28 @@ export default function ListScreen() {
   const done = data.items.filter((i) => i.checked);
 
   return (
-    <Screen>
+    <Screen onRefresh={reload} refreshing={loading}>
       <H1>{t('listTitle')}</H1>
       {open.length ? <PlanCard list={data} /> : null}
 
       {!data.items.length ? <MascotSpot message={t('listEmpty')} /> : null}
-      {open.map((item) => (
-        <ItemRow
-          key={item.id}
-          item={item}
-          onToggle={() => update(api.updateListItem(item.id, { checked: true }))}
-          onQty={(q) => update(api.updateListItem(item.id, { quantity: q }))}
-          onDelete={async () => {
-            await api.deleteListItem(item.id);
-            reload();
-          }}
-        />
+      {open.map((item, i) => (
+        <Appear key={item.id} index={i}>
+          <ItemRow
+            item={item}
+            onToggle={() => {
+              haptic.success();
+              update(api.updateListItem(item.id, { checked: true }));
+            }}
+            onQty={(q) => update(api.updateListItem(item.id, { quantity: q }))}
+            onDelete={async () => {
+              await api.deleteListItem(item.id);
+              reload();
+            }}
+          />
+        </Appear>
       ))}
-      <Button title={t('addItem')} variant="secondary" onPress={() => setPicker(true)} />
+      <Button title={t('addItem').replace('+ ', '')} icon="add" variant="secondary" onPress={() => setPicker(true)} />
 
       {done.length ? (
         <>
@@ -49,7 +72,7 @@ export default function ListScreen() {
           {done.map((item) => (
             <Pressable key={item.id} onPress={() => update(api.updateListItem(item.id, { checked: false }))}>
               <Row style={{ gap: space(3), opacity: 0.5, paddingHorizontal: space(2) }}>
-                <Text style={{ fontSize: 18 }}>☑</Text>
+                <Icon name="checkbox" size={20} color={colors.primary} />
                 <Text style={{ textDecorationLine: 'line-through', color: colors.text }}>
                   {item.emoji} {productName(item, lang)}
                 </Text>
@@ -73,50 +96,96 @@ export default function ListScreen() {
 
 function PlanCard({ list }: { list: ShoppingList }) {
   const { t, lang } = useLang();
+  const [open, setOpen] = useState(false);
   const { plan } = list;
   if (!plan.best_store) return null;
   const pair = plan.best_pair;
+  const usePair = plan.recommend_pair && pair;
   return (
-    <Card>
-      <Row style={{ gap: space(3) }}>
-        <View style={{ flex: 1 }}>
-          <Muted>{t('oneStop')}</Muted>
-          <Text style={{ fontSize: 18, fontWeight: '800', color: plan.recommend_pair ? colors.text : colors.primary }}>
-            {plan.best_store.store_name}
-          </Text>
-          <Text style={{ fontWeight: '700', color: colors.text }}>{money(plan.best_store.total_cents, lang)}</Text>
-        </View>
+    <Card style={{ gap: space(3) }}>
+      <Row style={{ gap: space(3), alignItems: 'stretch' }}>
+        <Option
+          title={t('oneStop')}
+          stores={plan.best_store.store_name}
+          total={money(plan.best_store.total_cents, lang)}
+          active={!usePair}
+        />
         {pair ? (
-          <View style={{ flex: 1 }}>
-            <Muted>{t('twoStops')}</Muted>
-            <Text style={{ fontSize: 18, fontWeight: '800', color: plan.recommend_pair ? colors.primary : colors.text }}>
-              {pair.stores.join(' + ')}
-            </Text>
-            <Text style={{ fontWeight: '700', color: colors.text }}>
-              {money(pair.total_cents, lang)} · {t('youSave', { x: money(plan.pair_savings_cents, lang) })}
-            </Text>
-          </View>
+          <Option
+            title={t('twoStops')}
+            stores={pair.stores.join(' + ')}
+            total={money(pair.total_cents, lang)}
+            note={plan.pair_savings_cents ? `-${money(plan.pair_savings_cents, lang)}` : undefined}
+            active={!!usePair}
+          />
         ) : null}
       </Row>
-      <Muted>
-        {plan.recommend_pair ? `✅ ${t('worthIt')}` : `👍 ${t('notWorthIt')}`} (
-        {money(plan.min_savings_for_second_stop_cents, lang)} min)
-      </Muted>
+      <Row style={{ gap: space(2) }}>
+        <Icon
+          name={usePair ? 'checkmark-circle' : 'information-circle-outline'}
+          size={16}
+          color={usePair ? colors.good : colors.muted}
+        />
+        <Muted style={{ flex: 1 }}>
+          {usePair ? t('worthIt') : t('notWorthIt')} ({money(plan.min_savings_for_second_stop_cents, lang)} min)
+        </Muted>
+      </Row>
       {plan.single_store_totals.length > 1 ? (
-        <View style={{ gap: 2 }}>
-          <Muted>{t('allStores')}</Muted>
-          {plan.single_store_totals.map((s) => (
+        <Pressable onPress={() => setOpen((o) => !o)} hitSlop={6}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text style={{ color: colors.primary, fontWeight: '600' }}>{t('allStores')}</Text>
+            <Icon name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.primary} />
+          </Row>
+        </Pressable>
+      ) : null}
+      {open
+        ? plan.single_store_totals.map((s) => (
             <Row key={s.store_id} style={{ justifyContent: 'space-between' }}>
               <Text style={{ color: colors.text }}>{s.store_name}</Text>
               <Text style={{ color: colors.text, fontWeight: '600' }}>{money(s.total_cents, lang)}</Text>
             </Row>
-          ))}
-        </View>
-      ) : null}
+          ))
+        : null}
       {plan.missing_everywhere.length ? (
         <Muted>{t('missingEverywhere', { items: plan.missing_everywhere.join(', ') })}</Muted>
       ) : null}
     </Card>
+  );
+}
+
+function Option({
+  title,
+  stores,
+  total,
+  note,
+  active,
+}: {
+  title: string;
+  stores: string;
+  total: string;
+  note?: string;
+  active: boolean;
+}) {
+  return (
+    <View
+      style={{
+        flex: 1,
+        padding: space(3),
+        borderRadius: radius.md,
+        backgroundColor: active ? colors.primarySoft : colors.bg,
+        borderWidth: 1.5,
+        borderColor: active ? colors.primary : 'transparent',
+        gap: 2,
+      }}>
+      <Muted>{title}</Muted>
+      <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }} numberOfLines={2}>
+        {stores}
+      </Text>
+      <Row style={{ gap: space(2) }}>
+        <Text style={{ fontSize: 18, fontWeight: '800', color: active ? colors.primary : colors.text }}>{total}</Text>
+        {note ? <Text style={{ color: colors.good, fontWeight: '700', fontSize: 13 }}>{note}</Text> : null}
+      </Row>
+    </View>
   );
 }
 
@@ -139,16 +208,17 @@ function ItemRow({
   return (
     <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space(3), paddingVertical: space(3) }}>
       <Pressable accessibilityRole="checkbox" onPress={onToggle} hitSlop={10}>
-        <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.primary }} />
+        <Icon name="square-outline" size={26} color={colors.primary} />
       </Pressable>
-      <Text style={{ fontSize: 24 }}>{item.emoji}</Text>
+      <EmojiTile emoji={item.emoji} size={38} />
       <View style={{ flex: 1 }}>
         <Text style={{ fontWeight: '700', color: colors.text }}>{productName(item, lang)}</Text>
         {where ? (
           <Row style={{ gap: space(1.5) }}>
             <StoreDot color={where.on_sale ? colors.accent : colors.primary} />
-            <Muted>
-              {money(where.price_cents, lang)} {t('at')} {where.store_name}
+            <Muted numberOfLines={1} style={{ flex: 1 }}>
+              <Text style={{ fontWeight: '700', color: colors.text }}>{where.store_name}</Text> ·{' '}
+              {money(where.price_cents, lang)}
               {where.on_sale ? ` · ${t('sale')}` : ''}
             </Muted>
           </Row>
@@ -162,7 +232,9 @@ function ItemRow({
       </View>
       <Row style={{ gap: space(2) }}>
         <QtyButton label="−" onPress={() => (item.quantity > 1 ? onQty(item.quantity - 1) : onDelete())} />
-        <Text style={{ fontWeight: '700', minWidth: 16, textAlign: 'center', color: colors.text }}>{item.quantity}</Text>
+        <Text style={{ fontWeight: '700', minWidth: 16, textAlign: 'center', color: colors.text }}>
+          {item.quantity}
+        </Text>
         <QtyButton label="+" onPress={() => onQty(item.quantity + 1)} />
       </Row>
     </Card>
@@ -175,9 +247,9 @@ function QtyButton({ label, onPress }: { label: string; onPress: () => void }) {
       onPress={onPress}
       hitSlop={6}
       style={{
-        width: 28,
-        height: 28,
-        borderRadius: 14,
+        width: 26,
+        height: 26,
+        borderRadius: 13,
         backgroundColor: colors.primarySoft,
         alignItems: 'center',
         justifyContent: 'center',

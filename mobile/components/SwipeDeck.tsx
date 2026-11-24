@@ -1,175 +1,288 @@
-import { useRef } from 'react';
-import { Animated, PanResponder, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect } from 'react';
+import { Pressable, View, useWindowDimensions } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { money, recipeTitle, tagLabel } from '@/lib/format';
-import { useLang } from '@/lib/i18n';
-import { colors, radius, space } from '@/lib/theme';
-import type { RecipeCard } from '@/lib/types';
+import { haptic } from '@/lib/haptics';
+import { dietLabel, useLang } from '@/lib/i18n';
+import { colors, radius, shadow, space } from '@/lib/theme';
+import type { DeckItem, IngredientCard, IngredientVerdict, RecipeCard } from '@/lib/types';
 
-import { Muted } from './ui';
+import { Text } from './Text';
+import { Icon, Muted, PressableScale, Row, type IconName } from './ui';
 
 const SWIPE_THRESHOLD = 110;
 
+export type SwipeResult = { item: DeckItem; verdict: IngredientVerdict };
+
+export function deckKey(item: DeckItem): string {
+  return item.kind === 'meal' ? `m${item.recipe.id}` : `i${item.ingredient.group_slug}`;
+}
+
 /**
- * Tinder-style deck built on React Native's own PanResponder + Animated,
- * so there is no extra gesture library to learn or explain.
+ * Tinder-style deck. The drag runs on the UI thread (Gesture Handler +
+ * Reanimated), so the card follows the finger at full frame rate.
+ * Meals: right = like, left = nope. Ingredients also get a "Never" button.
  */
 export function SwipeDeck({
-  cards,
+  items,
   onSwipe,
   onOpen,
 }: {
-  cards: RecipeCard[];
-  onSwipe: (card: RecipeCard, liked: boolean) => void;
-  onOpen: (card: RecipeCard) => void;
+  items: DeckItem[];
+  onSwipe: (r: SwipeResult) => void;
+  onOpen: (recipe: RecipeCard) => void;
 }) {
   const { width } = useWindowDimensions();
-  const position = useRef(new Animated.ValueXY()).current;
-  const top = cards[0];
-  const next = cards[1];
+  const { t } = useLang();
+  const x = useSharedValue(0);
+  const y = useSharedValue(0);
+  const top = items[0];
+  const next = items[1];
+  const topKey = top ? deckKey(top) : '';
 
-  // Keep the latest props reachable from the (created once) responder.
-  const latest = useRef({ top, onSwipe });
-  // On web a click still fires after a drag; this lets the tap handler ignore it.
-  const dragging = useRef(false);
-  latest.current = { top, onSwipe };
+  // New top card: start from the centre.
+  useEffect(() => {
+    x.value = 0;
+    y.value = 0;
+  }, [topKey, x, y]);
 
-  const flyOut = (liked: boolean) => {
-    const card = latest.current.top;
-    if (!card) return;
-    Animated.timing(position, {
-      toValue: { x: (liked ? 1 : -1) * width * 1.5, y: 0 },
-      duration: 220,
-      useNativeDriver: false,
-    }).start(() => {
-      position.setValue({ x: 0, y: 0 });
-      latest.current.onSwipe(card, liked);
-    });
+  const finish = (verdict: IngredientVerdict) => {
+    if (!top) return;
+    if (verdict === 'never') haptic.warning();
+    else haptic.success();
+    onSwipe({ item: top, verdict });
   };
 
-  const responder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 8,
-      onPanResponderGrant: () => {
-        dragging.current = true;
-      },
-      onPanResponderMove: Animated.event([null, { dx: position.x, dy: position.y }], { useNativeDriver: false }),
-      onPanResponderRelease: (_, g) => {
-        setTimeout(() => (dragging.current = false), 100);
-        if (g.dx > SWIPE_THRESHOLD) flyOut(true);
-        else if (g.dx < -SWIPE_THRESHOLD) flyOut(false);
-        else Animated.spring(position, { toValue: { x: 0, y: 0 }, useNativeDriver: false }).start();
-      },
-    }),
-  ).current;
+  const flyOut = (verdict: IngredientVerdict) => {
+    if (verdict === 'never') {
+      y.value = withTiming(900, { duration: 260 }, () => scheduleOnRN(finish, verdict));
+      return;
+    }
+    const dir = verdict === 'like' ? 1 : -1;
+    x.value = withTiming(dir * width * 1.4, { duration: 230 }, () => scheduleOnRN(finish, verdict));
+  };
+
+  const crossed = () => haptic.light();
+
+  const pan = usePanGesture({
+    minDistance: 6,
+    onUpdate: (e) => {
+      'worklet';
+      const before = Math.abs(x.value) > SWIPE_THRESHOLD;
+      x.value = e.translationX;
+      y.value = e.translationY * 0.25;
+      if (!before && Math.abs(x.value) > SWIPE_THRESHOLD) scheduleOnRN(crossed);
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      const fling = Math.abs(e.velocityX) > 900;
+      if (e.translationX > SWIPE_THRESHOLD || (fling && e.velocityX > 0)) {
+        x.value = withTiming(width * 1.4, { duration: 200 }, () => scheduleOnRN(finish, 'like'));
+      } else if (e.translationX < -SWIPE_THRESHOLD || (fling && e.velocityX < 0)) {
+        x.value = withTiming(-width * 1.4, { duration: 200 }, () => scheduleOnRN(finish, 'dislike'));
+      } else {
+        x.value = withSpring(0, { damping: 16, stiffness: 180 });
+        y.value = withSpring(0, { damping: 16, stiffness: 180 });
+      }
+    },
+  });
+
+  const topStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: x.value },
+      { translateY: y.value },
+      { rotate: `${interpolate(x.value, [-width, 0, width], [-14, 0, 14])}deg` },
+    ],
+  }));
+  const nextStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.abs(x.value) / SWIPE_THRESHOLD);
+    return { transform: [{ scale: 0.94 + 0.06 * progress }], opacity: 0.6 + 0.4 * progress };
+  });
+  const likeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(x.value, [20, SWIPE_THRESHOLD], [0, 1], Extrapolation.CLAMP),
+  }));
+  const nopeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(x.value, [-SWIPE_THRESHOLD, -20], [1, 0], Extrapolation.CLAMP),
+  }));
 
   if (!top) return null;
 
-  const rotate = position.x.interpolate({ inputRange: [-width, 0, width], outputRange: ['-12deg', '0deg', '12deg'] });
-  const likeOpacity = position.x.interpolate({ inputRange: [0, SWIPE_THRESHOLD], outputRange: [0, 1], extrapolate: 'clamp' });
-  const nopeOpacity = position.x.interpolate({ inputRange: [-SWIPE_THRESHOLD, 0], outputRange: [1, 0], extrapolate: 'clamp' });
-
   return (
     <View style={{ flex: 1, gap: space(4) }}>
-      <View style={{ flex: 1, minHeight: 380 }}>
+      <View style={{ flex: 1, minHeight: 420 }}>
         {next ? (
-          <View style={[cardStyle, { transform: [{ scale: 0.95 }], opacity: 0.7 }]}>
-            <CardBody card={next} />
-          </View>
+          <Animated.View key={deckKey(next)} style={[cardStyle, nextStyle]}>
+            <CardBody item={next} />
+          </Animated.View>
         ) : null}
-        <Animated.View
-          {...responder.panHandlers}
-          style={[cardStyle, { transform: [{ translateX: position.x }, { translateY: position.y }, { rotate }] }]}>
-          <Pressable style={{ flex: 1 }} onPress={() => !dragging.current && onOpen(top)}>
-            <CardBody card={top} />
-          </Pressable>
-          <Animated.View style={[stamp, { left: 20, borderColor: colors.like, opacity: likeOpacity }]}>
-            <Text style={[stampText, { color: colors.like }]}>MIAM</Text>
+        <GestureDetector gesture={pan}>
+          <Animated.View key={topKey} style={[cardStyle, topStyle]}>
+            <Pressable
+              style={{ flex: 1 }}
+              disabled={top.kind !== 'meal'}
+              onPress={() => top.kind === 'meal' && onOpen(top.recipe)}>
+              <CardBody item={top} />
+            </Pressable>
+            <Animated.View style={[stamp, { left: 22, borderColor: colors.like }, likeStyle]}>
+              <Text style={[stampText, { color: colors.like }]}>{top.kind === 'meal' ? 'MIAM' : t('like')}</Text>
+            </Animated.View>
+            <Animated.View style={[stamp, { right: 22, borderColor: colors.nope }, nopeStyle]}>
+              <Text style={[stampText, { color: colors.nope }]}>{t('nope').toUpperCase()}</Text>
+            </Animated.View>
           </Animated.View>
-          <Animated.View style={[stamp, { right: 20, borderColor: colors.nope, opacity: nopeOpacity }]}>
-            <Text style={[stampText, { color: colors.nope }]}>BOF</Text>
-          </Animated.View>
-        </Animated.View>
+        </GestureDetector>
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space(10) }}>
-        <RoundButton label="✕" color={colors.nope} onPress={() => flyOut(false)} a11y="Nope" />
-        <RoundButton label="♥" color={colors.like} onPress={() => flyOut(true)} a11y="Like" />
-      </View>
+
+      <Row style={{ justifyContent: 'center', gap: space(6) }}>
+        <RoundButton icon="close" color={colors.nope} label={t('nope')} onPress={() => flyOut('dislike')} />
+        {top.kind === 'ingredient' ? (
+          <RoundButton icon="ban" color={colors.muted} label={t('never')} small onPress={() => flyOut('never')} />
+        ) : null}
+        <RoundButton icon="heart" color={colors.like} label={t('like')} onPress={() => flyOut('like')} />
+      </Row>
+      {top.kind === 'ingredient' ? <Muted style={{ textAlign: 'center' }}>{t('neverHint')}</Muted> : null}
     </View>
   );
 }
 
-function CardBody({ card }: { card: RecipeCard }) {
+function CardBody({ item }: { item: DeckItem }) {
+  return item.kind === 'meal' ? <MealBody card={item.recipe} /> : <IngredientBody ing={item.ingredient} />;
+}
+
+function MealBody({ card }: { card: RecipeCard }) {
   const { lang, t } = useLang();
-  const tags = card.tags.filter((tag) => !tag.startsWith('time:'));
+  const tags = card.tags.filter((tag) => tag.startsWith('cuisine:') || tag.startsWith('protein:'));
+  const diets = card.diets.filter((d) => d === 'vegetarian' || d === 'vegan' || d === 'gluten-free');
   return (
     <View style={{ flex: 1 }}>
-      <View
+      <LinearGradient
+        colors={['#E6F4EB', '#CFE9D9']}
         style={{
           flex: 1,
-          backgroundColor: colors.primarySoft,
           alignItems: 'center',
           justifyContent: 'center',
           borderTopLeftRadius: radius.lg,
           borderTopRightRadius: radius.lg,
         }}>
-        <Text style={{ fontSize: 110 }}>{card.emoji}</Text>
-      </View>
-      <View style={{ padding: space(4), gap: space(2) }}>
-        <Text style={{ fontSize: 22, fontWeight: '800', color: colors.text }}>{recipeTitle(card, lang)}</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(1.5) }}>
-          <Tag label={`⏱ ${card.minutes} min`} />
-          <Tag label={`🍽 ${card.servings} ${t('servings')}`} />
-          {tags.slice(0, 3).map((tag) => (
+        <Text style={{ fontSize: 120 }}>{card.emoji}</Text>
+        <View style={{ position: 'absolute', top: space(4), left: space(4) }}>
+          <Row style={{ gap: space(1.5) }}>
+            {diets.map((d) => (
+              <Tag key={d} label={dietLabel(d, lang)} icon="leaf" />
+            ))}
+          </Row>
+        </View>
+      </LinearGradient>
+      <View style={{ padding: space(5), gap: space(2.5) }}>
+        <Text style={{ fontSize: 24, fontWeight: '800', color: colors.text, letterSpacing: -0.5 }}>
+          {recipeTitle(card, lang)}
+        </Text>
+        <Row style={{ flexWrap: 'wrap', gap: space(1.5) }}>
+          <Tag label={`${card.minutes} min`} icon="time-outline" />
+          <Tag label={`${card.servings} ${t('servings')}`} icon="people-outline" />
+          <Tag label={`${card.nutrition_per_serving.kcal} kcal`} icon="flame-outline" />
+          {tags.map((tag) => (
             <Tag key={tag} label={tagLabel(tag, lang)} />
           ))}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space(2), marginTop: space(1) }}>
-          <Text style={{ fontSize: 26, fontWeight: '800', color: colors.primary }}>
+        </Row>
+        <Row style={{ alignItems: 'baseline', gap: space(1.5), marginTop: space(1) }}>
+          <Text style={{ fontSize: 30, fontWeight: '800', color: colors.primary, letterSpacing: -0.8 }}>
             {money(card.cost_per_serving_cents, lang)}
           </Text>
           <Muted>{t('perServing')}</Muted>
-          <Muted style={{ marginLeft: 'auto' }}>
+          <View style={{ flex: 1 }} />
+          <Muted>
             {money(card.cost_to_buy_cents, lang)} {t('toBuy')}
           </Muted>
-        </View>
+        </Row>
         {card.best_store ? (
-          <Muted>
-            {t('cheapestAt')} {card.best_store.store_name} ({money(card.best_store.total_cents, lang)})
-          </Muted>
+          <Row style={{ gap: space(1.5) }}>
+            <Icon name="storefront-outline" size={14} color={colors.muted} />
+            <Muted>
+              {t('cheapestAt')} {card.best_store.store_name} · {money(card.best_store.total_cents, lang)}
+            </Muted>
+          </Row>
         ) : null}
       </View>
     </View>
   );
 }
 
-function Tag({ label }: { label: string }) {
+function IngredientBody({ ing }: { ing: IngredientCard }) {
+  const { lang, t } = useLang();
   return (
-    <View style={{ backgroundColor: colors.bg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}>
-      <Text style={{ fontSize: 12, color: colors.text }}>{label}</Text>
-    </View>
+    <LinearGradient
+      colors={['#FFF6EC', '#FFE6CF']}
+      style={{
+        flex: 1,
+        borderRadius: radius.lg,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: space(3),
+        padding: space(6),
+      }}>
+      <Muted style={{ textTransform: 'uppercase', letterSpacing: 1, fontWeight: '700' }}>
+        {t('ingredientQuestion')}
+      </Muted>
+      <Text style={{ fontSize: 120 }}>{ing.emoji}</Text>
+      <Text style={{ fontSize: 30, fontWeight: '800', color: colors.text, textAlign: 'center' }}>
+        {lang === 'fr' ? ing.name_fr : ing.name_en}
+      </Text>
+      <Muted>{t('ingredientUsedIn', { n: ing.recipe_count })}</Muted>
+    </LinearGradient>
   );
 }
 
-function RoundButton({ label, color, onPress, a11y }: { label: string; color: string; onPress: () => void; a11y: string }) {
+function Tag({ label, icon }: { label: string; icon?: IconName }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={a11y}
+    <Row style={{ backgroundColor: colors.bg, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, gap: 4 }}>
+      {icon ? <Icon name={icon} size={12} color={colors.muted} /> : null}
+      <Text style={{ fontSize: 12, color: colors.text, fontWeight: '500' }}>{label}</Text>
+    </Row>
+  );
+}
+
+function RoundButton({
+  icon,
+  color,
+  label,
+  onPress,
+  small,
+}: {
+  icon: IconName;
+  color: string;
+  label: string;
+  onPress: () => void;
+  small?: boolean;
+}) {
+  const size = small ? 52 : 66;
+  return (
+    <PressableScale
+      accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => ({
-        width: 64,
-        height: 64,
-        borderRadius: 32,
+      scaleTo={0.88}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
         backgroundColor: colors.card,
-        borderWidth: 2,
-        borderColor: color,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.6 : 1,
-      })}>
-      <Text style={{ fontSize: 28, color, fontWeight: '800' }}>{label}</Text>
-    </Pressable>
+        ...shadow,
+      }}>
+      <Icon name={icon} size={small ? 22 : 30} color={color} />
+    </PressableScale>
   );
 }
 
@@ -181,24 +294,20 @@ const cardStyle = {
   bottom: 0,
   backgroundColor: colors.card,
   borderRadius: radius.lg,
-  borderWidth: 1,
-  borderColor: colors.border,
-  shadowColor: '#000',
-  shadowOpacity: 0.08,
-  shadowRadius: 12,
-  shadowOffset: { width: 0, height: 4 },
-  elevation: 3,
+  ...shadow,
+  shadowOpacity: 0.12,
   userSelect: 'none' as const, // web: dragging shouldn't select the card's text
 };
 
 const stamp = {
   position: 'absolute' as const,
-  top: 24,
+  top: 28,
   borderWidth: 3,
-  borderRadius: 8,
-  paddingHorizontal: 10,
+  borderRadius: 10,
+  paddingHorizontal: 12,
   paddingVertical: 4,
-  transform: [{ rotate: '-8deg' }],
+  backgroundColor: 'rgba(255,255,255,0.85)',
+  transform: [{ rotate: '-10deg' }],
 };
 
-const stampText = { fontSize: 26, fontWeight: '900' as const, letterSpacing: 2 };
+const stampText = { fontSize: 26, fontWeight: '800' as const, letterSpacing: 2 };

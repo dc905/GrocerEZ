@@ -1,11 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
+import { Text } from '@/components/Text';
+
+import { AllergenInfo, NutritionCard } from '@/components/Health';
 import { PriceHistoryChart } from '@/components/PriceHistoryChart';
-import { ProductRow } from '@/components/ProductRow';
+import { EmojiTile, ProductRow } from '@/components/ProductRow';
 import { ReportPriceSheet } from '@/components/ReportPriceSheet';
 import {
+  Banner,
   Button,
   Card,
   ConfidenceBadge,
@@ -23,7 +27,8 @@ import {
 } from '@/components/ui';
 import { api } from '@/lib/api';
 import { money, productName, recipeTitle, timeAgo, unitPrice, weekday } from '@/lib/format';
-import { useLang, type StringKey } from '@/lib/i18n';
+import { allergenLabel, useLang, type StringKey } from '@/lib/i18n';
+import { useProfile } from '@/lib/profile';
 import { colors, space } from '@/lib/theme';
 import type { ProductDetail, StorePrice } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
@@ -41,6 +46,7 @@ export default function ProductScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const productId = Number(id);
   const { t, lang } = useLang();
+  const { profile } = useProfile();
   const { data, error, loading, reload } = useApi(() => api.product(productId), [productId]);
   const [reportStore, setReportStore] = useState<number | undefined>();
   const [sheet, setSheet] = useState(false);
@@ -51,6 +57,9 @@ export default function ProductScreen() {
 
   const p = data.product;
   const best = data.by_store[0];
+  const myAllergens = (profile?.allergies ?? []).filter(
+    (a) => data.group.allergens.includes(a) || data.group.traces.includes(a),
+  );
   const openSheet = (storeId?: number) => {
     setReportStore(storeId);
     setSheet(true);
@@ -62,7 +71,7 @@ export default function ProductScreen() {
 
       {/* 1. What it is */}
       <Row style={{ gap: space(4) }}>
-        <Text style={{ fontSize: 64 }}>{p.emoji}</Text>
+        <EmojiTile emoji={p.emoji} size={84} bg={colors.card} />
         <View style={{ flex: 1, gap: space(1) }}>
           <H1>{productName(p, lang)}</H1>
           {p.brand ? (
@@ -74,6 +83,12 @@ export default function ProductScreen() {
           {p.nutriscore ? <NutriScore grade={p.nutriscore} /> : null}
         </View>
       </Row>
+
+      {myAllergens.length ? (
+        <Banner tone="bad" icon="alert-circle">
+          {t('productAllergyWarning', { a: myAllergens.map((a) => allergenLabel(a, lang)).join(', ') })}
+        </Banner>
+      ) : null}
 
       {/* 2. Best price now, and is it a good price? */}
       {best ? <BestNow detail={data} best={best} /> : null}
@@ -93,13 +108,28 @@ export default function ProductScreen() {
       ) : null}
       <Button title={t('reportTitle')} variant="secondary" onPress={() => openSheet()} />
 
-      {/* 4. History */}
+      {/* 4. Allergens and nutrition */}
+      <AllergenInfo
+        allergens={data.group.allergens}
+        traces={data.group.traces}
+        userAllergies={profile?.allergies ?? []}
+      />
+      <NutritionCard
+        title={
+          data.group.nutrition_basis === 'unit'
+            ? t('nutritionPerUnit')
+            : t('nutritionPer100', { u: data.group.nutrition_basis })
+        }
+        n={data.group.nutrition}
+      />
+
+      {/* 5. History */}
       <Card>
         <H2>{t('history')}</H2>
         <PriceHistoryChart points={data.history} />
       </Card>
 
-      {/* 5. Cheaper alternatives (store brands, other sizes) */}
+      {/* 6. Cheaper alternatives (store brands, other sizes) */}
       {data.alternatives.length ? (
         <>
           <H2>{t('alternatives')}</H2>
@@ -109,7 +139,7 @@ export default function ProductScreen() {
         </>
       ) : null}
 
-      {/* 6. Recipes that use it (links to Chef) */}
+      {/* 7. Recipes that use it (links to Chef) */}
       {data.used_in.length ? (
         <>
           <H2>{t('usedIn')}</H2>

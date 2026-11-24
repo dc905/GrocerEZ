@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { ScrollView, TextInput } from 'react-native';
 
 import { ProductRow } from '@/components/ProductRow';
-import { Chip, ErrorState, H1, Loading, Muted, Screen } from '@/components/ui';
+import { Appear, Chip, ErrorState, H1, Icon, Loading, Muted, Row, Screen, styles } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useLang } from '@/lib/i18n';
-import { colors, radius, space } from '@/lib/theme';
+import { colors, fonts, space } from '@/lib/theme';
 import { useApi } from '@/lib/useApi';
 
 const CATEGORIES: { key: string; fr: string; en: string }[] = [
@@ -31,25 +31,20 @@ export default function CompareScreen() {
   const { data, error, loading, reload } = useApi(() => api.products(debounced, category), [debounced, category]);
 
   return (
-    <Screen>
+    <Screen onRefresh={reload} refreshing={loading}>
       <H1>{t('tabCompare')}</H1>
-      <TextInput
-        value={query}
-        onChangeText={setQuery}
-        placeholder={t('searchPlaceholder')}
-        placeholderTextColor={colors.muted}
-        autoCorrect={false}
-        clearButtonMode="while-editing"
-        style={{
-          backgroundColor: colors.card,
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderColor: colors.border,
-          padding: space(3),
-          fontSize: 16,
-          color: colors.text,
-        }}
-      />
+      <Row style={[styles.card, { paddingVertical: 0, gap: space(2) }]}>
+        <Icon name="search" size={18} color={colors.muted} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t('searchPlaceholder')}
+          placeholderTextColor={colors.muted}
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+          style={{ flex: 1, paddingVertical: space(3.5), fontSize: 16, color: colors.text, fontFamily: fonts['500'] }}
+        />
+      </Row>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
         <Chip label={t('all')} active={!category} onPress={() => setCategory(undefined)} />
         {CATEGORIES.map((c) => (
@@ -64,7 +59,11 @@ export default function CompareScreen() {
       {error && !data ? <ErrorState error={error} onRetry={reload} /> : null}
       {loading && !data ? <Loading /> : null}
       {data && !data.length ? <Muted>{t('noResults')}</Muted> : null}
-      {data?.map((p) => <ProductRow key={p.id} product={p} />)}
+      {data?.map((p, i) => (
+        <Appear key={p.id} index={i}>
+          <ProductRow product={p} />
+        </Appear>
+      ))}
     </Screen>
   );
 }

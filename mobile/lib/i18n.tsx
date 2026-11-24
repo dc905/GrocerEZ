@@ -16,7 +16,10 @@ const STRINGS = {
   loading: ['Chargement…', 'Loading…'],
   retry: ['Réessayer', 'Try again'],
   errorTitle: ['Impossible de joindre le serveur', 'Can’t reach the server'],
-  errorHint: ['Le backend roule-t-il ? Vérifie EXPO_PUBLIC_API_URL.', 'Is the backend running? Check EXPO_PUBLIC_API_URL.'],
+  errorHint: [
+    'Le backend roule-t-il ? Vérifie EXPO_PUBLIC_API_URL.',
+    'Is the backend running? Check EXPO_PUBLIC_API_URL.',
+  ],
   sale: ['Spécial', 'Sale'],
   until: ['jusqu’à', 'until'],
   save: ['Économisez', 'Save'],
@@ -36,20 +39,25 @@ const STRINGS = {
   dealsForYou: ['Spéciaux sur tes articles', 'Deals on your items'],
   dealsPopular: ['Autres spéciaux populaires', 'Other popular deals'],
   dealsNone: ['Aucun spécial sur tes articles cette semaine.', 'No deals on your items this week.'],
-  statsLine: ['{n} prix partagés par la communauté ces 30 derniers jours', '{n} prices shared by the community in the last 30 days'],
+  statsLine: [
+    '{n} prix partagés par la communauté ces 30 derniers jours',
+    '{n} prices shared by the community in the last 30 days',
+  ],
   openChef: ['Pas d’idée pour souper ? Demande au Chef', 'No idea for dinner? Ask the Chef'],
 
   // Profile
   profile: ['Profil', 'Profile'],
   language: ['Langue', 'Language'],
-  diet: ['Alimentation', 'Diet'],
-  vegetarian: ['Végétarien', 'Vegetarian'],
-  vegan: ['Végane', 'Vegan'],
+  diet: ['Régime alimentaire', 'Diet'],
+
   favouriteStores: ['Épiceries préférées', 'Favourite stores'],
   yourTaste: ['Tes goûts (appris du Chef)', 'Your taste (learned by Chef)'],
   likes: ['Tu aimes', 'You like'],
   dislikes: ['Moins pour toi', 'Not for you'],
-  tasteEmpty: ['Glisse quelques repas dans Chef pour qu’on apprenne tes goûts.', 'Swipe a few meals in Chef so we can learn your taste.'],
+  tasteEmpty: [
+    'Glisse quelques repas dans Chef pour qu’on apprenne tes goûts.',
+    'Swipe a few meals in Chef so we can learn your taste.',
+  ],
   resetTaste: ['Réinitialiser mes goûts', 'Reset my taste'],
   contributions: ['Prix partagés', 'Prices shared'],
   mealsLiked: ['Repas aimés', 'Meals liked'],
@@ -62,9 +70,15 @@ const STRINGS = {
   toBuy: ['à l’épicerie', 'at the store'],
   servings: ['portions', 'servings'],
   cheapestAt: ['Moins cher chez', 'Cheapest at'],
-  deckEmpty: ['Tu as tout vu ! Réinitialise tes goûts dans le profil pour recommencer.', 'You’ve seen everything! Reset your taste in your profile to start over.'],
+  deckEmpty: [
+    'Tu as tout vu ! Réinitialise tes goûts dans le profil pour recommencer.',
+    'You’ve seen everything! Reset your taste in your profile to start over.',
+  ],
   swipeHint: ['Glisse à droite si ça te tente, à gauche sinon', 'Swipe right if it looks good, left if not'],
-  weekEmpty: ['Aucun repas pour cette semaine. Glisse à droite dans Découvrir.', 'No meals this week yet. Swipe right in Discover.'],
+  weekEmpty: [
+    'Aucun repas pour cette semaine. Glisse à droite dans Découvrir.',
+    'No meals this week yet. Swipe right in Discover.',
+  ],
   weekTotal: ['Total à l’épicerie', 'Total at the store'],
   addToList: ['Ajouter à ma liste', 'Add to my list'],
   addedToList: ['Ajouté à ta liste ✓', 'Added to your list ✓'],
@@ -105,7 +119,10 @@ const STRINGS = {
   usedIn: ['Utilisé dans ces recettes', 'Used in these recipes'],
   nutrition: ['Nutri-Score', 'Nutri-Score'],
   nutritionSource: ['Source : Open Food Facts (à venir)', 'Source: Open Food Facts (coming)'],
-  communityLine: ['{n} prix partagés pour ce produit ces 30 derniers jours', '{n} prices shared for this product in the last 30 days'],
+  communityLine: [
+    '{n} prix partagés pour ce produit ces 30 derniers jours',
+    '{n} prices shared for this product in the last 30 days',
+  ],
   storeBrand: ['Marque maison', 'Store brand'],
 
   // Report price
@@ -136,7 +153,10 @@ const STRINGS = {
 
   // List
   listTitle: ['Ma liste', 'My list'],
-  listEmpty: ['Ta liste est vide. Ajoute des articles ou un repas du Chef.', 'Your list is empty. Add items or a meal from Chef.'],
+  listEmpty: [
+    'Ta liste est vide. Ajoute des articles ou un repas du Chef.',
+    'Your list is empty. Add items or a meal from Chef.',
+  ],
   addItem: ['+ Ajouter un article', '+ Add an item'],
   oneStop: ['Un seul arrêt', 'One stop'],
   twoStops: ['Deux arrêts', 'Two stops'],
@@ -145,12 +165,103 @@ const STRINGS = {
   fromRecipe: ['pour {r}', 'for {r}'],
   allStores: ['Total par épicerie', 'Total by store'],
   checked: ['Dans le panier', 'In the cart'],
+  // Savings (Home)
+  savedTitle: ['Économisé avec GrocerEZ', 'Saved with GrocerEZ'],
+  savedThisMonth: ['ce mois-ci', 'this month'],
+  savedTotal: ['au total', 'in total'],
+  savedPurchases: ['{n} achats suivis', '{n} purchases tracked'],
+  savedHow: [
+    'Comparé au prix moyen des épiceries pour chaque article coché dans ta liste.',
+    'Compared with the average store price for each item you check off your list.',
+  ],
+  savedEmpty: [
+    'Coche les articles de ta liste en magasin pour voir tes économies.',
+    'Check items off your list in the store to see your savings.',
+  ],
+  seeAll: ['Tout voir', 'See all'],
+
+  // Chef: ingredient cards
+  ingredientQuestion: ['Tu aimes cet ingrédient ?', 'Do you like this ingredient?'],
+  ingredientUsedIn: ['dans {n} recettes', 'in {n} recipes'],
+  never: ['Jamais', 'Never'],
+  neverHint: ['« Jamais » le retire de toutes les recettes.', '“Never” removes it from every recipe.'],
+  like: ['J’aime', 'Like'],
+  nope: ['Bof', 'Nope'],
+  onboardingTitle: ['Apprenons tes goûts', 'Let’s learn your taste'],
+
+  // Allergies & diets
+  allergies: ['Allergies', 'Allergies'],
+  allergiesHint: [
+    'Les recettes qui contiennent ces aliments, ou qui peuvent en contenir des traces, sont cachées.',
+    'Recipes that contain these foods, or may contain traces of them, are hidden.',
+  ],
+  neverIngredients: ['Ingrédients « jamais »', '“Never” ingredients'],
+  neverEmpty: [
+    'Aucun. Choisis « Jamais » sur une carte ingrédient dans Chef.',
+    'None. Tap “Never” on an ingredient card in Chef.',
+  ],
+  nutritionGoals: ['Nutrition', 'Nutrition'],
+  notMedical: [
+    'Valeurs nutritives approximatives, à titre d’information seulement. Ce n’est pas un avis médical : pour le diabète ou une autre condition, suis les conseils de ton professionnel de la santé.',
+    'Approximate nutrition values, for information only. This isn’t medical advice: for diabetes or any other condition, follow your health professional’s advice.',
+  ],
+  checkLabel: ['Vérifie toujours l’étiquette.', 'Always check the label.'],
+  contains: ['Contient', 'Contains'],
+  mayContain: ['Peut contenir', 'May contain'],
+  nutritionPerServing: ['Nutrition par portion', 'Nutrition per serving'],
+  nutritionPer100: ['Nutrition pour 100 {u}', 'Nutrition per 100 {u}'],
+  nutritionPerUnit: ['Nutrition par unité', 'Nutrition per unit'],
+  kcal: ['Calories', 'Calories'],
+  carbs: ['Glucides', 'Carbs'],
+  sugars: ['Sucres', 'Sugars'],
+  fibre: ['Fibres', 'Fibre'],
+  protein: ['Protéines', 'Protein'],
+  blockedTitle: ['Attention : ce repas ne respecte pas ton profil', 'Heads up: this meal doesn’t fit your profile'],
+  productAllergyWarning: [
+    'Contient un aliment de ta liste d’allergies : {a}',
+    'Contains something on your allergy list: {a}',
+  ],
+
   cheaperAt: ['ou {price} chez {store}', 'or {price} at {store}'],
   sourceReceipt: ['reçu', 'receipt'],
   sourceFlyer: ['circulaire', 'flyer'],
   sourceScan: ['scan', 'scan'],
   sourceManual: ['entré à la main', 'entered by hand'],
 } as const;
+
+// Allergen / diet labels (keys match backend/app/dietary.py)
+const ALLERGEN_LABELS: Record<string, [string, string]> = {
+  peanuts: ['Arachides', 'Peanuts'],
+  'tree-nuts': ['Noix', 'Tree nuts'],
+  sesame: ['Sésame', 'Sesame'],
+  milk: ['Lait', 'Milk'],
+  eggs: ['Œufs', 'Eggs'],
+  fish: ['Poisson', 'Fish'],
+  shellfish: ['Fruits de mer', 'Shellfish'],
+  soy: ['Soya', 'Soy'],
+  wheat: ['Blé / gluten', 'Wheat / gluten'],
+  mustard: ['Moutarde', 'Mustard'],
+  sulphites: ['Sulfites', 'Sulphites'],
+};
+
+const DIET_LABELS: Record<string, [string, string]> = {
+  vegetarian: ['Végétarien', 'Vegetarian'],
+  vegan: ['Végane', 'Vegan'],
+  'gluten-free': ['Sans gluten', 'Gluten-free'],
+  'lactose-free': ['Sans lactose', 'Lactose-free'],
+  'low-carb': ['Moins de glucides', 'Lower carb'],
+  'low-sugar': ['Moins de sucre', 'Lower sugar'],
+};
+
+export function allergenLabel(key: string, lang: Lang): string {
+  const l = ALLERGEN_LABELS[key];
+  return l ? l[lang === 'fr' ? 0 : 1] : key;
+}
+
+export function dietLabel(key: string, lang: Lang): string {
+  const l = DIET_LABELS[key];
+  return l ? l[lang === 'fr' ? 0 : 1] : key;
+}
 
 export type StringKey = keyof typeof STRINGS;
 

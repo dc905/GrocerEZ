@@ -67,3 +67,13 @@ describe('i18n', () => {
     expect(tagLabel('cuisine:unknown', 'en')).toBe('unknown');
   });
 });
+
+describe('allergen and diet labels', () => {
+  it('translates backend keys', () => {
+    const { allergenLabel, dietLabel } = jest.requireActual('../i18n');
+    expect(allergenLabel('tree-nuts', 'fr')).toBe('Noix');
+    expect(allergenLabel('wheat', 'en')).toBe('Wheat / gluten');
+    expect(dietLabel('low-carb', 'fr')).toBe('Moins de glucides');
+    expect(dietLabel('unknown', 'en')).toBe('unknown');
+  });
+});

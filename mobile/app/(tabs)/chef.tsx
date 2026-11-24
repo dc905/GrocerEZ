@@ -1,14 +1,30 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 
-import { SwipeDeck } from '@/components/SwipeDeck';
-import { Button, Card, Chip, ErrorState, H1, H2, Loading, MascotSpot, Muted, Row, Screen } from '@/components/ui';
+import { deckKey, SwipeDeck, type SwipeResult } from '@/components/SwipeDeck';
+import { Text } from '@/components/Text';
+import {
+  Appear,
+  Button,
+  Card,
+  Chip,
+  ErrorState,
+  H1,
+  H2,
+  Icon,
+  Loading,
+  MascotSpot,
+  Muted,
+  PressableScale,
+  Row,
+  Screen,
+} from '@/components/ui';
 import { api } from '@/lib/api';
 import { money, recipeTitle, tagLabel } from '@/lib/format';
 import { useLang } from '@/lib/i18n';
 import { colors, space } from '@/lib/theme';
-import type { RecipeCard } from '@/lib/types';
+import type { Lang, Taste } from '@/lib/types';
 import { useApi } from '@/lib/useApi';
 
 export default function ChefScreen() {
@@ -19,8 +35,13 @@ export default function ChefScreen() {
       <Row style={{ justifyContent: 'space-between' }}>
         <H1>{t('tabChef')}</H1>
         <Row style={{ gap: space(2) }}>
-          <Chip label={t('chefDiscover')} active={mode === 'discover'} onPress={() => setMode('discover')} />
-          <Chip label={t('chefWeek')} active={mode === 'week'} onPress={() => setMode('week')} />
+          <Chip
+            label={t('chefDiscover')}
+            icon="sparkles"
+            active={mode === 'discover'}
+            onPress={() => setMode('discover')}
+          />
+          <Chip label={t('chefWeek')} icon="calendar" active={mode === 'week'} onPress={() => setMode('week')} />
         </Row>
       </Row>
       {mode === 'discover' ? <Discover /> : <Week />}
@@ -28,25 +49,44 @@ export default function ChefScreen() {
   );
 }
 
+/** "Lebanese, Lentils, Quick" from a taste summary. */
+function tasteLine(taste: Taste, lang: Lang): string {
+  return taste.likes
+    .slice(0, 3)
+    .map((tag) => {
+      if (tag.startsWith('ing:')) {
+        const n = taste.names[tag.slice(4)];
+        return n ? (lang === 'fr' ? n.name_fr : n.name_en) : tag.slice(4);
+      }
+      return tagLabel(tag, lang);
+    })
+    .join(', ');
+}
+
 function Discover() {
   const { t, lang } = useLang();
-  const { data, error, loading, reload, setData } = useApi(() => api.deck(10));
+  const { data, error, loading, reload, setData } = useApi(() => api.deck(12));
   const [lastTaste, setLastTaste] = useState<string | null>(null);
 
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
   if (loading && !data) return <Loading />;
   if (!data) return null;
 
-  async function onSwipe(card: RecipeCard, liked: boolean) {
-    const remaining = (data ?? []).filter((c) => c.id !== card.id);
+  async function onSwipe({ item, verdict }: SwipeResult) {
+    const remaining = (data ?? []).filter((c) => deckKey(c) !== deckKey(item));
     setData(remaining); // optimistic: the card is gone immediately
     try {
-      const taste = await api.swipe(card.id, liked);
-      if (taste.likes.length) setLastTaste(taste.likes.slice(0, 3).map((x) => tagLabel(x, lang)).join(', '));
+      const taste =
+        item.kind === 'meal'
+          ? await api.swipe(item.recipe.id, verdict === 'like')
+          : await api.swipeIngredient(item.ingredient.group_slug, verdict);
+      if (taste.likes.length) setLastTaste(tasteLine(taste, lang));
     } catch {
-      // keep going; the swipe will be retried next time the deck loads
+      // keep going; the card will come back next time the deck loads
     }
-    if (remaining.length < 3) reload(); // refill, ranked with the new taste
+    // Ingredient answers change the ranking (and "never" can hide meals already
+    // in the deck), so fetch a fresh deck; otherwise only refill when running low.
+    if (item.kind === 'ingredient' || remaining.length < 4) reload();
   }
 
   if (!data.length) {
@@ -57,10 +97,16 @@ function Discover() {
     );
   }
 
+  const onboarding = data[0].kind === 'ingredient' && !lastTaste;
   return (
     <View style={{ flex: 1, gap: space(3) }}>
-      <Muted>{lastTaste ? `${t('likes')} : ${lastTaste}` : t('swipeHint')}</Muted>
-      <SwipeDeck cards={data} onSwipe={onSwipe} onOpen={(c) => router.push(`/recipe/${c.id}`)} />
+      <Row style={{ gap: space(2) }}>
+        <Icon name={lastTaste ? 'heart' : 'hand-left-outline'} size={16} color={colors.primary} />
+        <Muted style={{ flex: 1 }} numberOfLines={1}>
+          {lastTaste ? `${t('likes')} : ${lastTaste}` : onboarding ? t('onboardingTitle') : t('swipeHint')}
+        </Muted>
+      </Row>
+      <SwipeDeck items={data} onSwipe={onSwipe} onOpen={(c) => router.push(`/recipe/${c.id}`)} />
     </View>
   );
 }
@@ -83,44 +129,60 @@ function Week() {
 
   return (
     <>
-      <Card style={{ backgroundColor: colors.primarySoft, borderColor: colors.primarySoft }}>
-        <Muted>{t('weekTotal')}</Muted>
-        <Text style={{ fontSize: 26, fontWeight: '800', color: colors.primary }}>
-          {money(data.total_to_buy_cents, lang)}
-        </Text>
-        <Muted>{t('twoPrices')}</Muted>
-      </Card>
-      {data.meals.map((m) => (
-        <Card key={m.id}>
-          <Pressable onPress={() => router.push(`/recipe/${m.id}`)}>
-            <Row style={{ gap: space(3) }}>
-              <Text style={{ fontSize: 36 }}>{m.emoji}</Text>
-              <View style={{ flex: 1 }}>
-                <H2>{recipeTitle(m, lang)}</H2>
-                <Muted>
-                  {money(m.cost_per_serving_cents, lang)} {t('perServing')} · {money(m.cost_to_buy_cents, lang)}{' '}
-                  {t('toBuy')}
-                </Muted>
-              </View>
-            </Row>
-          </Pressable>
-          <Row style={{ gap: space(2) }}>
-            <Button
-              title={added.has(m.id) ? t('addedToList') : t('addToList')}
-              disabled={added.has(m.id)}
-              onPress={() => addAll(m.id)}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title={t('remove')}
-              variant="ghost"
-              onPress={async () => {
-                await api.removeFromPlan(m.id);
-                reload();
-              }}
-            />
-          </Row>
+      <Appear>
+        <Card style={{ backgroundColor: colors.primary }}>
+          <Text style={{ color: '#CDE8D7', fontWeight: '600' }}>{t('weekTotal')}</Text>
+          <Text style={{ fontSize: 32, fontWeight: '800', color: '#fff', letterSpacing: -0.8 }}>
+            {money(data.total_to_buy_cents, lang)}
+          </Text>
+          <Text style={{ color: '#CDE8D7', fontSize: 12, lineHeight: 17 }}>{t('twoPrices')}</Text>
         </Card>
+      </Appear>
+      {data.meals.map((m, i) => (
+        <Appear key={m.id} index={i + 1}>
+          <Card>
+            <PressableScale onPress={() => router.push(`/recipe/${m.id}`)}>
+              <Row style={{ gap: space(3) }}>
+                <View
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 16,
+                    backgroundColor: colors.primarySoft,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}>
+                  <Text style={{ fontSize: 32 }}>{m.emoji}</Text>
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <H2>{recipeTitle(m, lang)}</H2>
+                  <Muted>
+                    {money(m.cost_per_serving_cents, lang)} {t('perServing')} · {money(m.cost_to_buy_cents, lang)}{' '}
+                    {t('toBuy')}
+                  </Muted>
+                </View>
+                <Icon name="chevron-forward" size={18} color={colors.faint} />
+              </Row>
+            </PressableScale>
+            <Row style={{ gap: space(2) }}>
+              <Button
+                title={added.has(m.id) ? t('addedToList') : t('addToList')}
+                icon={added.has(m.id) ? 'checkmark' : 'cart-outline'}
+                disabled={added.has(m.id)}
+                onPress={() => addAll(m.id)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title={t('remove')}
+                variant="ghost"
+                onPress={async () => {
+                  await api.removeFromPlan(m.id);
+                  reload();
+                }}
+              />
+            </Row>
+          </Card>
+        </Appear>
       ))}
     </>
   );

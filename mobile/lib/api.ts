@@ -1,4 +1,6 @@
 import type {
+  DeckItem,
+  IngredientVerdict,
   Group,
   Home,
   ProductDetail,
@@ -71,15 +73,20 @@ export const api = {
 
   home: () => request<Home>(`${u}/home`),
   profile: () => request<Profile>(u),
-  updateProfile: (body: Partial<Pick<Profile, 'display_name' | 'lang' | 'diet_tags' | 'favourite_store_ids'>>) =>
-    patch<Profile>(u, body),
+  updateProfile: (
+    body: Partial<
+      Pick<Profile, 'display_name' | 'lang' | 'allergies' | 'diets' | 'never_groups' | 'favourite_store_ids'>
+    >,
+  ) => patch<Profile>(u, body),
 
-  deck: (limit = 10) => request<RecipeCard[]>(`${u}/chef/deck?limit=${limit}`),
+  deck: (limit = 12) => request<DeckItem[]>(`${u}/chef/deck?limit=${limit}`),
+  swipeIngredient: (group_slug: string, verdict: IngredientVerdict) =>
+    post<Taste>(`${u}/chef/ingredient`, { group_slug, verdict }),
   swipe: (recipe_id: number, liked: boolean) => post<Taste>(`${u}/chef/swipe`, { recipe_id, liked }),
   resetTaste: () => post<{ ok: boolean }>(`${u}/chef/reset`),
   plan: () => request<WeekPlan>(`${u}/chef/plan`),
   removeFromPlan: (recipeId: number) => del(`${u}/chef/plan/${recipeId}`),
-  recipe: (id: number) => request<RecipeDetail>(`/recipes/${id}`),
+  recipe: (id: number) => request<RecipeDetail>(`/recipes/${id}?user_id=${USER_ID}`),
   recipeToList: (recipeId: number) => post<{ added: number }>(`${u}/chef/plan/${recipeId}/to-list`),
 
   list: () => request<ShoppingList>(`${u}/list`),

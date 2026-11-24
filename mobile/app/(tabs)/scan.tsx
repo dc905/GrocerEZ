@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
+
+import { Text } from '@/components/Text';
 
 import { ProductRow } from '@/components/ProductRow';
 import { ReportPriceSheet } from '@/components/ReportPriceSheet';
-import { Button, Card, Chip, H1, H2, MascotSpot, Muted, Row, Screen } from '@/components/ui';
+import { Button, Card, Chip, H1, H2, Icon, MascotSpot, Muted, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { productName } from '@/lib/format';
 import { useLang } from '@/lib/i18n';
@@ -38,14 +40,34 @@ export default function ScanScreen() {
     <Screen>
       <H1>{t('scanTitle')}</H1>
       <Row style={{ gap: space(2) }}>
-        <Chip label={`🧾 ${t('scanReceipt')}`} active={mode === 'receipt'} onPress={() => setMode('receipt')} />
-        <Chip label={`▥ ${t('scanBarcode')}`} active={mode === 'barcode'} onPress={() => setMode('barcode')} />
+        <Chip
+          icon="receipt-outline"
+          label={t('scanReceipt')}
+          active={mode === 'receipt'}
+          onPress={() => setMode('receipt')}
+        />
+        <Chip
+          icon="barcode-outline"
+          label={t('scanBarcode')}
+          active={mode === 'barcode'}
+          onPress={() => setMode('barcode')}
+        />
       </Row>
 
-      <Card style={{ alignItems: 'center', paddingVertical: space(8), borderStyle: 'dashed', borderWidth: 2 }}>
-        <Text style={{ fontSize: 56 }}>{mode === 'receipt' ? '🧾' : '▥'}</Text>
-        <Muted style={{ textAlign: 'center' }}>{mode === 'receipt' ? t('scanReceiptText') : t('scanBarcodeText')}</Muted>
-        <View style={{ backgroundColor: colors.accentSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 }}>
+      <Card
+        style={{
+          alignItems: 'center',
+          paddingVertical: space(8),
+          borderStyle: 'dashed',
+          borderWidth: 2,
+          borderColor: colors.border,
+        }}>
+        <Icon name={mode === 'receipt' ? 'receipt-outline' : 'barcode-outline'} size={56} color={colors.primary} />
+        <Muted style={{ textAlign: 'center' }}>
+          {mode === 'receipt' ? t('scanReceiptText') : t('scanBarcodeText')}
+        </Muted>
+        <View
+          style={{ backgroundColor: colors.accentSoft, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 }}>
           <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 12 }}>{t('comingNext')}</Text>
         </View>
       </Card>
@@ -70,7 +92,11 @@ export default function ScanScreen() {
       {results.map((p) => (
         <View key={p.id} style={{ gap: space(1) }}>
           <ProductRow product={p} />
-          <Button title={`${t('reportTitle')} · ${productName(p, lang)}`} variant="secondary" onPress={() => setPicked(p)} />
+          <Button
+            title={`${t('reportTitle')} · ${productName(p, lang)}`}
+            variant="secondary"
+            onPress={() => setPicked(p)}
+          />
         </View>
       ))}
 

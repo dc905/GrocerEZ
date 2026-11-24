@@ -1,9 +1,21 @@
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  Inter_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/inter';
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import { LangProvider } from '@/lib/i18n';
-import { colors } from '@/lib/theme';
+import { ProfileProvider } from '@/lib/profile';
+import { colors, fonts } from '@/lib/theme';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -14,23 +26,54 @@ export const unstable_settings = {
   anchor: '(tabs)',
 };
 
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
 const theme = {
   ...DefaultTheme,
-  colors: { ...DefaultTheme.colors, background: colors.bg, primary: colors.primary, card: colors.card },
+  colors: { ...DefaultTheme.colors, background: colors.bg, primary: colors.primary, card: colors.bg },
 };
 
 export default function RootLayout() {
+  const [loaded, error] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Inter_800ExtraBold,
+  });
+
+  useEffect(() => {
+    if (loaded || error) SplashScreen.hideAsync().catch(() => {});
+  }, [loaded, error]);
+
+  if (!loaded && !error) return null;
+
   return (
-    <LangProvider>
-      <ThemeProvider value={theme}>
-        <StatusBar style="dark" />
-        <Stack screenOptions={{ headerTintColor: colors.primary, headerBackTitle: '' }}>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="product/[id]" options={{ title: '' }} />
-          <Stack.Screen name="recipe/[id]" options={{ title: '' }} />
-          <Stack.Screen name="profile" options={{ presentation: 'modal', title: '' }} />
-        </Stack>
-      </ThemeProvider>
-    </LangProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <LangProvider>
+        <ProfileProvider>
+          <ThemeProvider value={theme}>
+            <StatusBar style="dark" />
+            <Stack
+              screenOptions={{
+                headerTintColor: colors.primary,
+                headerBackButtonDisplayMode: 'minimal',
+                headerShadowVisible: false,
+                headerStyle: { backgroundColor: colors.bg },
+                headerTitleStyle: { fontFamily: fonts['700'], color: colors.text },
+                animation: 'slide_from_right',
+              }}>
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen name="product/[id]" options={{ title: '' }} />
+              <Stack.Screen name="recipe/[id]" options={{ title: '' }} />
+              <Stack.Screen
+                name="profile"
+                options={{ presentation: 'modal', title: '', animation: 'slide_from_bottom' }}
+              />
+            </Stack>
+          </ThemeProvider>
+        </ProfileProvider>
+      </LangProvider>
+    </GestureHandlerRootView>
   );
 }

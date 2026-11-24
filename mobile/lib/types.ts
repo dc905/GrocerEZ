@@ -68,9 +68,31 @@ export interface ProductDetail {
   history: HistoryPoint[];
   alternatives: ProductSummary[];
   used_in: RecipeRef[];
+  group: {
+    slug: string;
+    allergens: string[];
+    traces: string[];
+    animal: string | null;
+    nutrition_basis: 'g' | 'ml' | 'unit';
+    nutrition: Nutrition;
+  };
+}
+
+export interface Nutrition {
+  kcal: number;
+  carbs_g: number;
+  sugars_g: number;
+  fibre_g: number;
+  protein_g: number;
 }
 
 export interface RecipeCard extends RecipeRef {
+  diets: string[];
+  allergens: string[];
+  traces: string[];
+  nutrition_per_serving: Nutrition;
+  /** e.g. "allergy:milk", "diet:vegan", "never:tofu" — empty when the meal is fine for you */
+  blocked_reasons: string[];
   minutes: number;
   servings: number;
   tags: string[];
@@ -108,10 +130,26 @@ export interface RecipeDetail extends RecipeCard {
   store_totals: { store_id: number; store_name: string; total_cents: number }[];
 }
 
+export interface GroupName {
+  name_en: string;
+  name_fr: string;
+  emoji: string;
+}
+
 export interface Taste {
   likes: string[];
   dislikes: string[];
+  /** display names for "ing:<group>" tags */
+  names: Record<string, GroupName>;
 }
+
+export interface IngredientCard extends GroupName {
+  group_slug: string;
+  recipe_count: number;
+}
+
+export type DeckItem = { kind: 'meal'; recipe: RecipeCard } | { kind: 'ingredient'; ingredient: IngredientCard };
+export type IngredientVerdict = 'like' | 'dislike' | 'never';
 
 export interface WeekPlan {
   meals: RecipeCard[];
@@ -173,6 +211,7 @@ export interface Home {
   user: { id: number; display_name: string; lang: Lang };
   deals: Deal[];
   basket: ListPlan;
+  savings: { total_cents: number; month_cents: number; purchases: number; since: string | null };
   list_count: number;
   stats: { products_tracked: number; price_reports_30d: number };
 }
@@ -182,7 +221,12 @@ export interface Profile {
   display_name: string;
   lang: Lang;
   neighbourhood: string | null;
-  diet_tags: string[];
+  allergies: string[];
+  diets: string[];
+  never_groups: string[];
+  never_names: Record<string, GroupName>;
+  options: { allergies: string[]; diets: string[] };
+  thresholds: { low_carb_max_g: number; low_sugar_max_g: number };
   favourite_store_ids: number[];
   contributions: number;
   swipes: { liked: number; total: number };

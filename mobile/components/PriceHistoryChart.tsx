@@ -1,4 +1,6 @@
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+
+import { Text } from '@/components/Text';
 
 import { money } from '@/lib/format';
 import { useLang } from '@/lib/i18n';
