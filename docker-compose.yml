@@ -1,4 +1,6 @@
-# Local PostgreSQL for development: `docker compose up -d`
+# Backend + database in one command:   docker compose up --build
+# API: http://localhost:8000   (docs at /docs)
+# Reset the demo data:                 docker compose exec api python -m app.seed
 services:
   db:
     image: postgres:16
@@ -10,6 +12,21 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grocerez"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://grocerez:grocerez@db:5432/grocerez
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:

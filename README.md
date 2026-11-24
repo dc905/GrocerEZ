@@ -80,28 +80,36 @@ Recipes point at **groups**, not products, so Chef can pick the cheapest product
 
 ## Run it locally
 
-You need Python 3.11+, Node 20+ and PostgreSQL 16 (or Docker).
+**Easiest (any OS, including Windows on Arm): Docker for the backend.**
 
 ```bash
-# 1. Database
-docker compose up -d                       # or use your own Postgres; see backend/.env.example
+docker compose up --build          # PostgreSQL + API, demo data loaded on first start
+# API: http://localhost:8000   docs: http://localhost:8000/docs
+docker compose exec api python -m app.seed   # reset the demo data
+```
 
-# 2. API
+**App** (needs Node 20+):
+
+```bash
+cd mobile
+npm install
+cp .env.example .env              # Windows PowerShell: copy .env.example .env
+npx expo start                    # press w for web, or scan the QR code with Expo Go
+```
+
+On a real phone, set `EXPO_PUBLIC_API_URL` in `mobile/.env` to your computer's Wi-Fi IP (e.g. `http://192.168.0.12:8000`), keep the phone on the same Wi-Fi, and restart `npx expo start`.
+
+**Without Docker** (Python 3.11+ and your own PostgreSQL 16):
+
+```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-python -m app.seed                         # creates the tables and loads the demo data
+python -m app.seed
 uvicorn app.main:app --reload --host 0.0.0.0
-# API docs: http://localhost:8000/docs
-
-# 3. App
-cd ../mobile
-npm install
-cp .env.example .env                       # set EXPO_PUBLIC_API_URL (see the comments in the file)
-npx expo start                             # press w for web, or scan the QR code with Expo Go
 ```
 
-On a real phone, set `EXPO_PUBLIC_API_URL` to your computer's LAN IP (e.g. `http://192.168.0.12:8000`).
+> Windows on Arm: `psycopg[binary]` has no native ARM64 Windows wheel, so use Docker (above) or an x64 Python.
 
 ## Tests
 

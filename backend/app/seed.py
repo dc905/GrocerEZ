@@ -309,8 +309,18 @@ def sd_store_index(slug: str) -> int:
     return [s[0] for s in sd.STORES].index(slug)
 
 
+def is_seeded(conn: psycopg.Connection) -> bool:
+    row = conn.execute("SELECT to_regclass('public.price_reports') AS t").fetchone()
+    return row["t"] is not None and conn.execute("SELECT count(*) AS n FROM stores").fetchone()["n"] > 0
+
+
 if __name__ == "__main__":
+    import sys
+
     with connect() as c:
+        if "--if-empty" in sys.argv and is_seeded(c):
+            print("Database already has data: skipping seed (run without --if-empty to reset).")
+            raise SystemExit(0)
         seed(c)
         n = c.execute("SELECT count(*) AS n FROM price_reports").fetchone()["n"]
         print(f"Seeded {len(sd.PRODUCTS)} products, {len(sd.RECIPES)} recipes, {n} price reports.")
