@@ -93,11 +93,10 @@ docker compose exec api python -m app.seed   # reset the demo data
 ```bash
 cd mobile
 npm install
-cp .env.example .env              # Windows PowerShell: copy .env.example .env
 npx expo start                    # press w for web, or scan the QR code with Expo Go
 ```
 
-On a real phone, set `EXPO_PUBLIC_API_URL` in `mobile/.env` to your computer's Wi-Fi IP (e.g. `http://192.168.0.12:8000`), keep the phone on the same Wi-Fi, and restart `npx expo start`.
+On a real phone there's nothing to configure: the app calls the API on the same computer Expo is running on (port 8000). The phone and computer just need to be on the same Wi-Fi or hotspot. To use a hosted backend instead, set `EXPO_PUBLIC_API_URL` in `mobile/.env` (see `.env.example`).
 
 **Without Docker** (Python 3.11+ and your own PostgreSQL 16):
 

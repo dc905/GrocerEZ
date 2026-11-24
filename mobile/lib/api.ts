@@ -1,3 +1,7 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
+import { resolveApiUrl } from './api-url';
 import type {
   DeckItem,
   IngredientVerdict,
@@ -15,9 +19,12 @@ import type {
   WeekPlan,
 } from './types';
 
-// Set EXPO_PUBLIC_API_URL in mobile/.env. On a real phone use your computer's
-// LAN IP (e.g. http://192.168.0.12:8000); the Android emulator uses http://10.0.2.2:8000.
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+// See lib/api-url.ts: no IP to type in; set EXPO_PUBLIC_API_URL only to override.
+export const API_URL = resolveApiUrl({
+  envUrl: process.env.EXPO_PUBLIC_API_URL,
+  hostUri: Constants.expoConfig?.hostUri,
+  webHostname: Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.hostname : null,
+});
 
 // No sign-in yet: everything runs as the seeded demo user.
 export const USER_ID = 1;

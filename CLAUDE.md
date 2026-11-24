@@ -33,6 +33,7 @@ Always run the backend tests, `npm run typecheck` and `npm test` before committi
 - All user-facing strings go in `mobile/lib/i18n.tsx` in **French and English** (French first). No hard-coded UI text.
 - Schema changes: edit `backend/db/schema.sql` (no migration tool yet; the seed recreates everything).
 - No auth yet: the app runs as user 1 (`USER_ID` in `mobile/lib/api.ts`).
+- The API address is resolved in `mobile/lib/api-url.ts` (env override, else the Expo dev server's host on port 8000).
 
 ## Conventions
 
