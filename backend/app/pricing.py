@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from itertools import combinations
-from statistics import median
+from statistics import median_low
 
 SALE_LOOKBACK_DAYS = 14
 REGULAR_WINDOW_DAYS = 30
@@ -69,7 +69,7 @@ def confidence_level(report_count: int, age_days: float, stale: bool = False) ->
 
 
 def _median_cents(values: list[int]) -> int:
-    return int(round(median(values)))
+    return median_low(values)  # always a price someone actually reported
 
 
 def current_store_price(reports: list[Report], now: datetime) -> StorePrice | None:

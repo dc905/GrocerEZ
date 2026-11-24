@@ -91,7 +91,8 @@ def generate_reports(now: datetime, seed: int = 42) -> list[dict]:
 
             for week, (price, until) in sales.items():
                 seen = datetime.combine(week, datetime.min.time(), tzinfo=UTC) + timedelta(hours=8)
-                if seen <= now and not stale and not (sparse and week != this_week):
+                seen = min(seen, now - timedelta(hours=1))  # a flyer starting today was published earlier
+                if not stale and not (sparse and week != this_week):
                     rows.append(
                         dict(
                             product=slug,

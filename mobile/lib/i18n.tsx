@@ -1,0 +1,198 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+
+import { api } from './api';
+import type { Lang } from './types';
+
+// Every string the user sees, in both languages. French first: Montreal is a French-first city.
+const STRINGS = {
+  // Tabs
+  tabHome: ['Accueil', 'Home'],
+  tabChef: ['Chef', 'Chef'],
+  tabScan: ['Scanner', 'Scan'],
+  tabCompare: ['Comparer', 'Compare'],
+  tabList: ['Liste', 'List'],
+
+  // Common
+  loading: ['Chargement…', 'Loading…'],
+  retry: ['Réessayer', 'Try again'],
+  errorTitle: ['Impossible de joindre le serveur', 'Can’t reach the server'],
+  errorHint: ['Le backend roule-t-il ? Vérifie EXPO_PUBLIC_API_URL.', 'Is the backend running? Check EXPO_PUBLIC_API_URL.'],
+  sale: ['Spécial', 'Sale'],
+  until: ['jusqu’à', 'until'],
+  save: ['Économisez', 'Save'],
+  cancel: ['Annuler', 'Cancel'],
+  done: ['OK', 'Done'],
+  at: ['chez', 'at'],
+
+  // Home
+  hello: ['Bonjour', 'Hi'],
+  homeSubtitle: ['Voici ta semaine en épicerie.', 'Here’s your grocery week.'],
+  basketTitle: ['Meilleur endroit pour ta liste', 'Best store for your list'],
+  basketEmpty: ['Ajoute des articles à ta liste pour voir où acheter.', 'Add items to your list to see where to shop.'],
+  items: ['articles', 'items'],
+  orSplit: ['ou en deux arrêts', 'or split it'],
+  worthIt: ['ça vaut le détour', 'worth the extra stop'],
+  notWorthIt: ['pas assez pour un 2e arrêt', 'not worth a second stop'],
+  dealsForYou: ['Spéciaux sur tes articles', 'Deals on your items'],
+  dealsPopular: ['Autres spéciaux populaires', 'Other popular deals'],
+  dealsNone: ['Aucun spécial sur tes articles cette semaine.', 'No deals on your items this week.'],
+  statsLine: ['{n} prix partagés par la communauté ces 30 derniers jours', '{n} prices shared by the community in the last 30 days'],
+  openChef: ['Pas d’idée pour souper ? Demande au Chef', 'No idea for dinner? Ask the Chef'],
+
+  // Profile
+  profile: ['Profil', 'Profile'],
+  language: ['Langue', 'Language'],
+  diet: ['Alimentation', 'Diet'],
+  vegetarian: ['Végétarien', 'Vegetarian'],
+  vegan: ['Végane', 'Vegan'],
+  favouriteStores: ['Épiceries préférées', 'Favourite stores'],
+  yourTaste: ['Tes goûts (appris du Chef)', 'Your taste (learned by Chef)'],
+  likes: ['Tu aimes', 'You like'],
+  dislikes: ['Moins pour toi', 'Not for you'],
+  tasteEmpty: ['Glisse quelques repas dans Chef pour qu’on apprenne tes goûts.', 'Swipe a few meals in Chef so we can learn your taste.'],
+  resetTaste: ['Réinitialiser mes goûts', 'Reset my taste'],
+  contributions: ['Prix partagés', 'Prices shared'],
+  mealsLiked: ['Repas aimés', 'Meals liked'],
+  receiptsSoon: ['Historique de reçus et dépenses — bientôt', 'Receipt history and spending — coming soon'],
+
+  // Chef
+  chefDiscover: ['Découvrir', 'Discover'],
+  chefWeek: ['Ma semaine', 'My week'],
+  perServing: ['/ portion', '/ serving'],
+  toBuy: ['à l’épicerie', 'at the store'],
+  servings: ['portions', 'servings'],
+  cheapestAt: ['Moins cher chez', 'Cheapest at'],
+  deckEmpty: ['Tu as tout vu ! Réinitialise tes goûts dans le profil pour recommencer.', 'You’ve seen everything! Reset your taste in your profile to start over.'],
+  swipeHint: ['Glisse à droite si ça te tente, à gauche sinon', 'Swipe right if it looks good, left if not'],
+  weekEmpty: ['Aucun repas pour cette semaine. Glisse à droite dans Découvrir.', 'No meals this week yet. Swipe right in Discover.'],
+  weekTotal: ['Total à l’épicerie', 'Total at the store'],
+  addToList: ['Ajouter à ma liste', 'Add to my list'],
+  addedToList: ['Ajouté à ta liste ✓', 'Added to your list ✓'],
+  remove: ['Retirer', 'Remove'],
+  ingredients: ['Ingrédients', 'Ingredients'],
+  pantry: ['tu en as sûrement', 'you probably have it'],
+  steps: ['Étapes', 'Steps'],
+  whereToBuy: ['Tout acheter au même endroit', 'Buy everything in one store'],
+  twoPrices: [
+    'À l’épicerie = ce que tu paies à la caisse (paquets entiers). Par portion = ce que le repas coûte vraiment.',
+    'At the store = what you pay at the till (whole packs). Per serving = what the meal really costs.',
+  ],
+  iLikeIt: ['Ça me tente', 'I want this'],
+
+  // Compare
+  searchPlaceholder: ['Chercher un produit (ex. œufs, lait)', 'Search a product (e.g. eggs, milk)'],
+  all: ['Tout', 'All'],
+  noResults: ['Aucun produit trouvé.', 'No products found.'],
+  storesCount: ['{n} épiceries', '{n} stores'],
+
+  // Product
+  bestNow: ['Meilleur prix maintenant', 'Best price now'],
+  labelGood: ['Bon prix', 'Good price'],
+  labelNormal: ['Prix normal', 'Normal price'],
+  labelHigh: ['Prix élevé', 'High price'],
+  range90: ['Sur 90 jours : de {lo} à {hi}', 'Last 90 days: {lo} to {hi}'],
+  pricesByStore: ['Prix par épicerie', 'Prices by store'],
+  reports: ['{n} signalements', '{n} reports'],
+  report1: ['1 signalement', '1 report'],
+  confidenceHigh: ['Fiable', 'Reliable'],
+  confidenceMedium: ['Assez fiable', 'Fairly reliable'],
+  confidenceLow: ['À confirmer', 'Needs confirming'],
+  stale: ['ancien', 'old'],
+  confirmPrice: ['Confirmer ou corriger ce prix', 'Confirm or correct this price'],
+  notTracked: ['Pas encore de prix chez : {stores}', 'No price yet at: {stores}'],
+  history: ['Historique (meilleur prix par semaine)', 'History (best price per week)'],
+  alternatives: ['Alternatives moins chères', 'Cheaper alternatives'],
+  usedIn: ['Utilisé dans ces recettes', 'Used in these recipes'],
+  nutrition: ['Nutri-Score', 'Nutri-Score'],
+  nutritionSource: ['Source : Open Food Facts (à venir)', 'Source: Open Food Facts (coming)'],
+  communityLine: ['{n} prix partagés pour ce produit ces 30 derniers jours', '{n} prices shared for this product in the last 30 days'],
+  storeBrand: ['Marque maison', 'Store brand'],
+
+  // Report price
+  reportTitle: ['Partager un prix', 'Share a price'],
+  reportHint: ['Tu es en magasin ? Entre le prix sur l’étiquette.', 'In the store? Enter the shelf price.'],
+  price: ['Prix', 'Price'],
+  isSale: ['C’est un spécial', 'It’s on sale'],
+  send: ['Envoyer', 'Send'],
+  thanks: ['Merci ! Le prix est à jour.', 'Thanks! The price is updated.'],
+  invalidPrice: ['Entre un prix valide, ex. 4,99', 'Enter a valid price, e.g. 4.99'],
+  pickStore: ['Choisis une épicerie', 'Pick a store'],
+
+  // Scan
+  scanTitle: ['Scanner', 'Scan'],
+  scanReceipt: ['Reçu', 'Receipt'],
+  scanBarcode: ['Code-barres', 'Barcode'],
+  scanReceiptText: [
+    'Prends ton reçu en photo : on lit chaque ligne (FR/EN), tu confirmes, et on te montre où c’était moins cher.',
+    'Take a photo of your receipt: we read every line (FR/EN), you confirm, and we show you where it was cheaper.',
+  ],
+  scanBarcodeText: [
+    'Scanne un produit en magasin pour voir son prix partout. S’il manque un prix, tu peux l’ajouter.',
+    'Scan a product in the store to see its price everywhere. If a price is missing, you can add it.',
+  ],
+  comingNext: ['Prochaine étape du développement', 'Next step in development'],
+  meanwhile: ['En attendant : partage un prix à la main', 'Meanwhile: share a price by hand'],
+  pickProduct: ['Choisis un produit', 'Pick a product'],
+
+  // List
+  listTitle: ['Ma liste', 'My list'],
+  listEmpty: ['Ta liste est vide. Ajoute des articles ou un repas du Chef.', 'Your list is empty. Add items or a meal from Chef.'],
+  addItem: ['+ Ajouter un article', '+ Add an item'],
+  oneStop: ['Un seul arrêt', 'One stop'],
+  twoStops: ['Deux arrêts', 'Two stops'],
+  youSave: ['tu économises {x}', 'you save {x}'],
+  missingEverywhere: ['Sans prix pour l’instant : {items}', 'No price yet for: {items}'],
+  fromRecipe: ['pour {r}', 'for {r}'],
+  allStores: ['Total par épicerie', 'Total by store'],
+  checked: ['Dans le panier', 'In the cart'],
+  cheaperAt: ['ou {price} chez {store}', 'or {price} at {store}'],
+  sourceReceipt: ['reçu', 'receipt'],
+  sourceFlyer: ['circulaire', 'flyer'],
+  sourceScan: ['scan', 'scan'],
+  sourceManual: ['entré à la main', 'entered by hand'],
+} as const;
+
+export type StringKey = keyof typeof STRINGS;
+
+export function translate(lang: Lang, key: StringKey, vars?: Record<string, string | number>): string {
+  let s: string = STRINGS[key][lang === 'fr' ? 0 : 1];
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v));
+  return s;
+}
+
+interface LangContextValue {
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  t: (key: StringKey, vars?: Record<string, string | number>) => string;
+}
+
+const LangContext = createContext<LangContextValue | null>(null);
+
+export function LangProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>('fr');
+
+  // The language lives in the user's profile on the server.
+  useEffect(() => {
+    api
+      .profile()
+      .then((p) => setLangState(p.lang))
+      .catch(() => {});
+  }, []);
+
+  const setLang = useCallback((l: Lang) => {
+    setLangState(l);
+    api.updateProfile({ lang: l }).catch(() => {});
+  }, []);
+
+  const value = useMemo<LangContextValue>(
+    () => ({ lang, setLang, t: (key, vars) => translate(lang, key, vars) }),
+    [lang, setLang],
+  );
+  return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
+}
+
+export function useLang(): LangContextValue {
+  const ctx = useContext(LangContext);
+  if (!ctx) throw new Error('useLang must be used inside <LangProvider>');
+  return ctx;
+}

@@ -1,0 +1,117 @@
+# GrocerEZ
+
+**Montreal grocery prices you can trust, turned into cheap meals.**
+
+GrocerEZ compares grocery prices across Montreal chains (Maxi, Super C, Walmart, Provigo, Metro, IGA) using prices that shoppers actually paid, not only flyer prices. Its Chef feature turns those prices into meal ideas: swipe on meals, and it tells you what each one costs this week and where to buy the ingredients.
+
+> **Status: early development.** The app and API work end-to-end, but **all prices in the database are generated demo data**. Receipt scanning and barcode scanning are the next milestones.
+
+| Home | Chef | Product | Recipe | List |
+|---|---|---|---|---|
+| ![Home](docs/screenshots/1-home.png) | ![Chef](docs/screenshots/2-chef.png) | ![Product](docs/screenshots/3-product.png) | ![Recipe](docs/screenshots/4-recipe.png) | ![List](docs/screenshots/5-list.png) |
+
+## Why
+
+Flyer apps (Flipp, Reebee, Kaso) show advertised sale prices. They don't know the regular shelf price you actually pay most weeks, and they don't help you decide what to cook. GrocerEZ differs in three ways:
+
+1. **Every price shows how much to trust it.** Like Glassdoor salaries, each price comes with how many people reported it and how recently ("Reliable · 12 reports · 2 days ago"). A price with a single old report is flagged *Needs confirming*, with a one-tap way to correct it.
+2. **Unit prices everywhere.** $/100 g, $/100 ml or $/unit, so a 1 L carton and a 2 L carton can be compared directly.
+3. **Chef: meals priced against this week's real prices.** You swipe right or left on meals and the app learns your taste. Each meal shows two prices: what you pay at the till (whole packs) and what it really costs per serving.
+
+## Features
+
+| Tab | What it does |
+|---|---|
+| 🏠 **Home** | Best store for your list this week (or two stores, if the second stop saves at least $3), deals on items you actually buy, and your profile in the top-right corner (language, diet, favourite stores, the taste Chef learned) |
+| 👨‍🍳 **Chef** | Tinder-style meal deck ranked by your taste, cost per serving, cost at the store, cheapest single store. *My week* lists the meals you liked and adds their ingredients to your list in one tap |
+| 📷 **Scan** | *(next milestone)* Receipt OCR and barcode scanning. For now: share a shelf price by hand, which feeds the same data |
+| 🔍 **Compare** | Bilingual, accent-insensitive search (`oeufs` = `œufs` = `eggs`), category filters, best price and unit price for each product |
+| 📝 **List** | One stop vs two stops (shows the savings), totals for every store, quantities, and which recipe each item came from |
+
+**Product page:** best price now with a *Good / Normal / High* label based on the 90-day range, the price at every store with confidence, sources and age, a 12-week price history, cheaper alternatives (store brands), Nutri-Score, recipes that use the product, and "share a price".
+
+## Architecture
+
+```
+mobile/   Expo (React Native + TypeScript, expo-router)  ──HTTP/JSON──►  backend/   FastAPI (Python)
+                                                                                  │
+                                                                                  ▼
+                                                                         PostgreSQL 16
+```
+
+- **`backend/app/pricing.py`**: all the pricing logic as pure functions with no database or web code, so it is easy to test. It covers the current price per store, confidence, unit price, the good/normal/high label, history, meal cost and the one-store vs two-store plan.
+- **`backend/app/taste.py`**: Chef's taste model. Each recipe has tags (`cuisine:lebanese`, `protein:chicken`, `time:quick`). A right swipe adds +1 to each of its tags and a left swipe adds −1, and recipes are ranked by the sum of their tag weights. Tags you have never reacted to get a small bonus, so the deck doesn't only show one kind of meal. This is deliberately simple and explainable, not machine learning.
+- **`backend/app/routers/`**: thin HTTP layer (`products`, `chef`, `users`).
+- **`mobile/lib/`**: API client, types, FR/EN strings and formatting (`4,99 $` in French, `$4.99` in English).
+
+### Data model: why there's no `price` column
+
+```
+stores ─┐
+        ├─< price_reports >── products ──(group_slug)── recipe_ingredients >── recipes
+users ──┘        (one row per observation:            (substitutes share a group,
+                  price, regular|sale, source,          e.g. "milk-2pct")
+                  observed_at, valid_until)
+```
+
+Every receipt line, flyer entry, barcode scan or manual entry is **one row** in `price_reports`. The current price is computed from those rows:
+
+- **Sale:** the median of sale reports whose `valid_until` hasn't passed. An expired sale is never used, so the app never says "you overpaid" against a sale that's over.
+- **Regular:** the median of the last 30 days of reports, so one typo doesn't move the price. If there are none, the latest report within 90 days is used and marked *stale*.
+- **Confidence:** *high* = 5 or more reports with the newest within 7 days; *medium* = 2 or more reports within 21 days; otherwise *low*.
+
+Recipes point at **groups**, not products, so Chef can pick the cheapest product in each group (often the store brand) and the best number of packs.
+
+## Run it locally
+
+You need Python 3.11+, Node 20+ and PostgreSQL 16 (or Docker).
+
+```bash
+# 1. Database
+docker compose up -d                       # or use your own Postgres; see backend/.env.example
+
+# 2. API
+cd backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python -m app.seed                         # creates the tables and loads the demo data
+uvicorn app.main:app --reload --host 0.0.0.0
+# API docs: http://localhost:8000/docs
+
+# 3. App
+cd ../mobile
+npm install
+cp .env.example .env                       # set EXPO_PUBLIC_API_URL (see the comments in the file)
+npx expo start                             # press w for web, or scan the QR code with Expo Go
+```
+
+On a real phone, set `EXPO_PUBLIC_API_URL` to your computer's LAN IP (e.g. `http://192.168.0.12:8000`).
+
+## Tests
+
+```bash
+cd backend && pytest          # 37 tests: pricing + taste unit tests, API tests on a real Postgres DB
+cd mobile && npm test         # formatting, price input parsing, translations
+cd mobile && npm run typecheck
+```
+
+CI (GitHub Actions) runs lint, type checks and both test suites on every push.
+
+## Roadmap
+
+- [x] Price model with confidence, unit prices, history and alternatives
+- [x] Chef: swipe deck, taste model, meal cost (at the till vs per serving), week plan → list
+- [x] List planner: one store vs two stores
+- [x] FR/EN throughout
+- [ ] **Receipt scanning:** Google Vision OCR + LLM parsing of bilingual receipt lines, measured on a test set of real receipts
+- [ ] **Barcode scanning** (expo-camera) + Open Food Facts for names, Nutri-Score and allergens
+- [ ] **Flyer ingestion** through the same pipeline (store flyers → sale prices with end dates)
+- [ ] Accounts and authentication (currently a single demo user)
+- [ ] User ratings on products ("would buy again")
+- [ ] Mascot (placeholder spot already in Chef and empty states)
+- [ ] Beta on TestFlight / Play internal testing
+
+## Notes
+
+- Seed recipes are short, common dishes written as placeholder content. The plan is to source recipes from a recipe API (e.g. TheMealDB) and use an LLM only to translate and match ingredients.
+- "GrocerEZ" is a working name.

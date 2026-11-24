@@ -88,6 +88,21 @@ def build_list(conn: psycopg.Connection, user_id: int) -> dict:
     def store_ref(sid: int, total: int) -> dict:
         return {"store_id": sid, "store_name": store_map[sid]["name"], "total_cents": total}
 
+    def plan_offer(group: str) -> dict | None:
+        if plan.recommend_pair:
+            sid = plan.pair_assignment.get(group)
+        else:
+            sid = plan.best_store[0] if plan.best_store else None
+        offer = cheapest.get(group, {}).get(sid) if sid is not None else None
+        if offer is None:
+            return None
+        return {
+            "store_id": offer.store_id,
+            "store_name": store_map[offer.store_id]["name"],
+            "price_cents": offer.price_cents,
+            "on_sale": offer.kind == "sale",
+        }
+
     out_items = []
     for i in items:
         per_store = cheapest.get(i["group_slug"], {})
@@ -110,7 +125,8 @@ def build_list(conn: psycopg.Connection, user_id: int) -> dict:
                 }
                 if best
                 else None,
-                "pair_store_id": plan.pair_assignment.get(i["group_slug"]),
+                # Where to buy it if you follow the plan (one store, or the recommended pair).
+                "plan_store": plan_offer(i["group_slug"]),
             }
         )
     return {

@@ -135,6 +135,16 @@ def test_list_crud_and_plan(client):
     lst = client.post(f"/users/{USER}/list", json={"group_slug": "broccoli", "quantity": 2}).json()
     item = next(i for i in lst["items"] if i["group_slug"] == "broccoli")
     assert item["quantity"] == 2 and item["best"]["price_cents"] > 0
+    for i in lst["items"]:
+        if not i["checked"] and i["plan_store"]:
+            # The store shown for an item must be one of the stores in the plan, with that store's price.
+            stores = (
+                lst["plan"]["best_pair"]["store_ids"]
+                if lst["plan"]["recommend_pair"]
+                else [lst["plan"]["best_store"]["store_id"]]
+            )
+            assert i["plan_store"]["store_id"] in stores
+            assert i["plan_store"]["price_cents"] >= i["best"]["price_cents"]
     plan = lst["plan"]
     assert plan["best_store"]["total_cents"] == plan["single_store_totals"][0]["total_cents"]
     if plan["best_pair"]:
