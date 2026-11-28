@@ -21,6 +21,7 @@ import psycopg
 from . import pricing
 from . import seed_data as sd
 from .db import connect
+from .migrate import mark_all_applied
 
 SCHEMA = Path(__file__).resolve().parent.parent / "db" / "schema.sql"
 HISTORY_DAYS = 90
@@ -162,7 +163,9 @@ def generate_reports(now: datetime, seed: int = 42) -> list[dict]:
 
 def seed(conn: psycopg.Connection, now: datetime | None = None, demo: bool = True) -> None:
     now = now or datetime.now(UTC)
+    conn.execute("DROP TABLE IF EXISTS schema_migrations")
     conn.execute(SCHEMA.read_text())
+    mark_all_applied(conn)  # schema.sql is already the latest version
     store_ids: dict[str, int] = {}
     for slug, name, color, _ in sd.STORES:
         store_ids[slug] = conn.execute(

@@ -121,7 +121,7 @@ uvicorn app.main:app --reload --host 0.0.0.0
 ## Tests
 
 ```bash
-cd backend && pytest          # 93 tests: pure logic (pricing, taste, dietary, picks, OFF, flyers, auth) + API tests on a real Postgres DB
+cd backend && pytest          # 95 tests: pure logic (pricing, taste, dietary, picks, OFF, flyers, auth) + API tests on a real Postgres DB
 cd mobile && npm test         # formatting, price input parsing, translations
 cd mobile && npm run typecheck
 ```
@@ -144,7 +144,7 @@ CI (GitHub Actions) runs lint, type checks and both test suites on every push.
 - [x] Household members (allergies, diets, portions) and dinners per week
 - [x] Real mode (no fake data) + deploy guide (Neon + Render) + tester guide
 - [ ] Recipes from a recipe API (Spoonacular / TheMealDB) mapped to ingredient groups
-- [ ] Database migrations (needed before changing the schema with real testers' data)
+- [x] Database migrations (`db/migrations/`, applied on server start)
 - [ ] Household: per-person plates, budget per week, pantry ("I already have rice")
 - [ ] Halal / kosher (needs product certification data)
 - [ ] **Receipt scanning:** on-device OCR (Google ML Kit, free, private) + rules + LLM fallback for bilingual receipt lines, measured on a test set of real receipts

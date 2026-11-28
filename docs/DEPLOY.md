@@ -69,5 +69,5 @@ Locally with Docker: put `LLM_PROVIDER=groq` and `GROQ_API_KEY=...` in a `.env` 
 
 - **Resetting production** (`python -m app.seed --real`) deletes every price and account. Don't, unless you mean it.
 - **Backups:** Neon keeps a short restore history on the free plan. Before big changes, run `pg_dump "$DATABASE_URL" > backup.sql`.
-- **Schema changes:** there is no migration tool yet. `schema.sql` is applied only when the database is empty. Once real testers have data, changes must be written as `ALTER TABLE` statements and run by hand (or we add a migration tool, which is the next backend task anyway).
+- **Schema changes:** each one ships as a file in `backend/db/migrations/`, applied automatically when the server starts, so testers' data is kept. `python -m app.migrate --status` lists them.
 - **Waking up:** the first request after 15 quiet minutes is slow. A paid Render instance (or a scheduled ping) removes that later.
