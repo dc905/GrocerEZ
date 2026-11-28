@@ -9,13 +9,14 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import dietary, pricing, services, taste
+from .. import auth, dietary, household, llm, picks, pricing, services, taste
 from ..db import get_conn
 from ..pricing import Ingredient
 
-router = APIRouter(tags=["chef"])
+router = APIRouter(tags=["chef"], dependencies=[Depends(auth.require_owner)])
 
-# Only suggest meals where we actually know most ingredient prices.
+# Below this share of known ingredient prices, the app shows "prices incomplete"
+# instead of a total (early on, with real data, many meals are like that).
 MIN_COVERAGE = 0.8
 
 
@@ -35,9 +36,15 @@ def load_recipes(conn: psycopg.Connection, ids: list[int] | None = None) -> list
     return recipes
 
 
-def recipe_cost(recipe: dict, offers: dict) -> pricing.RecipeCost:
-    ingredients = [Ingredient(i["group_slug"], float(i["quantity"]), i["pantry"]) for i in recipe["ingredients"]]
-    return pricing.cost_recipe(ingredients, offers, recipe["servings"])
+def recipe_cost(recipe: dict, offers: dict, servings: int | None = None) -> pricing.RecipeCost:
+    """Cost for `servings` people (the household), scaled from the recipe's own servings.
+    Pantry items (salt, oil...) are scaled too but never bought."""
+    target = servings or recipe["servings"]
+    factor = target / recipe["servings"]
+    ingredients = [
+        Ingredient(i["group_slug"], float(i["quantity"]) * factor, i["pantry"]) for i in recipe["ingredients"]
+    ]
+    return pricing.cost_recipe(ingredients, offers, target)
 
 
 def nutrition_inputs(recipe: dict) -> list[tuple[str, float]]:
@@ -77,6 +84,7 @@ def recipe_card(
         "emoji": recipe["emoji"],
         "minutes": recipe["minutes"],
         "servings": recipe["servings"],
+        "cook_servings": cost.servings,  # scaled to the household
         # Diet tags are computed from the ingredients, not hand-written.
         "tags": list(recipe["tags"]) + [f"diet:{d}" for d in sorted(prof.diets)],
         "diets": sorted(prof.diets),
@@ -87,6 +95,7 @@ def recipe_card(
         "cost_to_buy_cents": cost.cost_to_buy_cents,
         "cost_per_serving_cents": cost.cost_per_serving_cents,
         "coverage": round(cost.coverage, 2),
+        "price_complete": cost.coverage >= MIN_COVERAGE,
         "best_store": {"store_id": best[0], "store_name": store_map[best[0]]["name"], "total_cents": best[1]}
         if best
         else None,
@@ -121,7 +130,7 @@ def require_user(conn: psycopg.Connection, user_id: int) -> dict:
     user = conn.execute("SELECT * FROM users WHERE id=%s", (user_id,)).fetchone()
     if not user:
         raise HTTPException(404, "User not found")
-    return user
+    return services.load_household(conn, user)
 
 
 @router.get("/users/{user_id}/chef/deck")
@@ -136,11 +145,11 @@ def deck(user_id: int, limit: int = 10, conn: psycopg.Connection = Depends(get_c
     group_rows = services.groups(conn)
     recipes = {r["id"]: r for r in load_recipes(conn)}
     profiles = {rid: recipe_profile(r, infos) for rid, r in recipes.items()}
-    costs = {rid: recipe_cost(r, offers) for rid, r in recipes.items()}
+    servings = services.cook_servings(user)
+    costs = {rid: recipe_cost(r, offers, servings) for rid, r in recipes.items()}
 
     hidden = {r["recipe_id"] for r in conn.execute("SELECT recipe_id FROM swipes WHERE user_id=%s", (user_id,))}
     hidden |= {rid for rid in recipes if blocked_for(recipes[rid], profiles[rid], user)}
-    hidden |= {rid for rid, c in costs.items() if c.coverage < MIN_COVERAGE}
     weights = get_weights(conn, user_id)
     meal_ids = taste.rank([taste.RecipeTags(r["id"], taste_tags(r)) for r in recipes.values()], weights, hidden)
 
@@ -285,8 +294,11 @@ def week_plan(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dic
     offers, _ = services.group_offers(conn)
     infos = services.group_infos(conn)
     recipes = {r["id"]: r for r in load_recipes(conn, ids)}
+    servings = services.cook_servings(user)
     cards = [
-        recipe_card(recipes[i], recipe_cost(recipes[i], offers), store_map, recipe_profile(recipes[i], infos), user)
+        recipe_card(
+            recipes[i], recipe_cost(recipes[i], offers, servings), store_map, recipe_profile(recipes[i], infos), user
+        )
         for i in ids
         if i in recipes
     ]
@@ -294,6 +306,8 @@ def week_plan(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dic
         "meals": cards,
         "total_to_buy_cents": sum(c["cost_to_buy_cents"] for c in cards),
         "taste": taste_json(conn, get_weights(conn, user_id)),
+        "progress": household.week_progress(len(cards), user["meals_per_week"]),
+        "cook_servings": servings,
     }
 
 
@@ -304,8 +318,10 @@ def remove_from_plan(user_id: int, recipe_id: int, conn: psycopg.Connection = De
 
 
 @router.get("/recipes/{recipe_id}")
-def recipe_detail(recipe_id: int, user_id: int | None = None, conn: psycopg.Connection = Depends(get_conn)) -> dict:
-    """Pass user_id to get blocked_reasons (allergy / diet warnings) for that user."""
+def recipe_detail(
+    recipe_id: int, viewer: dict = Depends(auth.current_user), conn: psycopg.Connection = Depends(get_conn)
+) -> dict:
+    """blocked_reasons (allergy / diet warnings) are for the signed-in user."""
     found = load_recipes(conn, [recipe_id])
     if not found:
         raise HTTPException(404, "Recipe not found")
@@ -314,8 +330,8 @@ def recipe_detail(recipe_id: int, user_id: int | None = None, conn: psycopg.Conn
     offers, prods = services.group_offers(conn)
     names = services.group_names(conn)
     infos = services.group_infos(conn)
-    user = require_user(conn, user_id) if user_id is not None else None
-    cost = recipe_cost(recipe, offers)
+    user = services.load_household(conn, viewer)
+    cost = recipe_cost(recipe, offers, services.cook_servings(user))
     lines = []
     for line in cost.lines:
         o = line.offer
@@ -357,12 +373,12 @@ def recipe_detail(recipe_id: int, user_id: int | None = None, conn: psycopg.Conn
 
 @router.post("/users/{user_id}/chef/plan/{recipe_id}/to-list")
 def add_recipe_to_list(user_id: int, recipe_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
-    require_user(conn, user_id)
+    user = require_user(conn, user_id)
     found = load_recipes(conn, [recipe_id])
     if not found:
         raise HTTPException(404, "Recipe not found")
     offers, _ = services.group_offers(conn)
-    cost = recipe_cost(found[0], offers)
+    cost = recipe_cost(found[0], offers, services.cook_servings(user))
     added = 0
     for line in cost.lines:
         if line.pantry:
@@ -376,3 +392,91 @@ def add_recipe_to_list(user_id: int, recipe_id: int, conn: psycopg.Connection = 
         added += 1
     conn.commit()
     return {"added": added}
+
+
+# --------------------------------------------------------------------------
+# "3 ideas for you"
+# --------------------------------------------------------------------------
+
+
+@router.get("/users/{user_id}/chef/picks")
+def chef_picks(user_id: int, q: str = "", conn: psycopg.Connection = Depends(get_conn)) -> dict:
+    """3 meals for this week: what you asked for, what's on sale, what's cheap, what you like.
+
+    Blocked meals (allergies, diets, "never") are removed before ranking, so
+    neither the rules nor the AI can suggest them. `source` says who chose:
+    "ai" (with a sentence from the model) or "rules" (with reason codes)."""
+    user = require_user(conn, user_id)
+    store_map = services.stores(conn)
+    offers, _ = services.group_offers(conn)
+    infos = services.group_infos(conn)
+    names = services.group_names(conn)
+    weights = get_weights(conn, user_id)
+    servings = services.cook_servings(user)
+    lang = user["lang"]
+    planned = {
+        r["recipe_id"]
+        for r in conn.execute(
+            "SELECT recipe_id FROM swipes WHERE user_id=%s AND (NOT liked OR created_at >= now() - interval '7 days')",
+            (user_id,),
+        )
+    }
+    recipes = {r["id"]: r for r in load_recipes(conn)}
+    cheapest = services.cheapest_by_group(offers)
+    candidates: list[picks.Candidate] = []
+    cards: dict[int, dict] = {}
+    for rid, r in recipes.items():
+        prof = recipe_profile(r, infos)
+        if rid in planned or blocked_for(r, prof, user):
+            continue
+        cost = recipe_cost(r, offers, servings)
+        on_sale = []
+        for i in r["ingredients"]:
+            if i["pantry"]:
+                continue
+            sale = [o for o in cheapest.get(i["group_slug"], {}).values() if o.kind == "sale"]
+            if sale:
+                best = min(sale, key=lambda o: o.price_cents)
+                label = names.get(i["group_slug"], {}).get("name_fr" if lang == "fr" else "name_en", i["group_slug"])
+                on_sale.append((label, store_map[best.store_id]["name"]))
+        ing_names = tuple(
+            n
+            for i in r["ingredients"]
+            for n in (names.get(i["group_slug"], {}).get(k, "") for k in ("name_fr", "name_en"))
+        )
+        candidates.append(
+            picks.Candidate(
+                id=rid,
+                title_en=r["title_en"],
+                title_fr=r["title_fr"],
+                tags=tuple(r["tags"]),
+                ingredients=ing_names,
+                taste_score=taste.score(taste_tags(r), weights),
+                cost_per_serving_cents=cost.cost_per_serving_cents,
+                price_complete=cost.coverage >= MIN_COVERAGE,
+                on_sale=tuple(on_sale),
+                minutes=r["minutes"],
+            )
+        )
+        cards[rid] = recipe_card(r, cost, store_map, prof, user)
+
+    ranked = picks.rule_picks(candidates, q, n=len(candidates))
+    chosen = ranked[: picks.PICKS]
+    source = "rules"
+    provider = llm.get_provider()
+    if provider and candidates:
+        shortlist_ids = {p.id for p in ranked[: picks.AI_CANDIDATES]}
+        shortlist = [c for c in candidates if c.id in shortlist_ids]
+        likes = taste.summary(weights)["likes"]
+        answer = provider.complete(picks.build_messages(shortlist, q, lang, likes))
+        parsed = picks.parse_ai_picks(answer or "", shortlist_ids)
+        if parsed:
+            by_id = {p.id: p for p in ranked}
+            chosen = [picks.Pick(rid, by_id[rid].score, by_id[rid].reasons, reason) for rid, reason in parsed]
+            source = "ai"
+    return {
+        "source": source,
+        "provider": provider.name if source == "ai" and provider else None,
+        "request": q,
+        "picks": [{"recipe": cards[p.id], "reasons": p.reasons, "reason_text": p.reason_text} for p in chosen],
+    }

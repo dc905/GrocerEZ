@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { api } from './api';
+import { useSession } from './session';
 import type { Lang } from './types';
 
 // Every string the user sees, in both languages. French first: Montreal is a French-first city.
@@ -118,7 +119,7 @@ const STRINGS = {
   alternatives: ['Alternatives moins chères', 'Cheaper alternatives'],
   usedIn: ['Utilisé dans ces recettes', 'Used in these recipes'],
   nutrition: ['Nutri-Score', 'Nutri-Score'],
-  nutritionSource: ['Source : Open Food Facts (à venir)', 'Source: Open Food Facts (coming)'],
+  nutritionSource: ['Valeurs approximatives pour ce type de produit', 'Approximate values for this kind of product'],
   communityLine: [
     '{n} prix partagés pour ce produit ces 30 derniers jours',
     '{n} prices shared for this product in the last 30 days',
@@ -147,7 +148,7 @@ const STRINGS = {
     'Scanne un produit en magasin pour voir son prix partout. S’il manque un prix, tu peux l’ajouter.',
     'Scan a product in the store to see its price everywhere. If a price is missing, you can add it.',
   ],
-  comingNext: ['Prochaine étape du développement', 'Next step in development'],
+  comingNext: ['Bientôt', 'Coming soon'],
   meanwhile: ['En attendant : partage un prix à la main', 'Meanwhile: share a price by hand'],
   pickProduct: ['Choisis un produit', 'Pick a product'],
 
@@ -227,6 +228,138 @@ const STRINGS = {
   sourceFlyer: ['circulaire', 'flyer'],
   sourceScan: ['scan', 'scan'],
   sourceManual: ['entré à la main', 'entered by hand'],
+
+  // Welcome / account
+  welcomeTitle: ['Bienvenue sur GrocerEZ', 'Welcome to GrocerEZ'],
+  welcomeTagline: [
+    'Les vrais prix d’épicerie à Montréal, partagés par des gens comme toi. Et des repas pas chers avec.',
+    'Real Montreal grocery prices, shared by people like you. Plus cheap meals to go with them.',
+  ],
+  yourName: ['Ton prénom', 'Your first name'],
+  start: ['Commencer', 'Get started'],
+  haveAccount: ['J’ai déjà un compte', 'I already have an account'],
+  email: ['Courriel', 'Email'],
+  password: ['Mot de passe', 'Password'],
+  signIn: ['Se connecter', 'Sign in'],
+  demoLogin: ['Voir la démo (faux prix)', 'See the demo (fake prices)'],
+  welcomePrivacy: [
+    'Pas besoin de courriel pour essayer. Les prix que tu entres sont partagés sans ton nom.',
+    'No email needed to try it. Prices you enter are shared without your name.',
+  ],
+  badCredentials: ['Courriel ou mot de passe incorrect.', 'Wrong email or password.'],
+  nameRequired: ['Écris ton prénom pour commencer.', 'Type your first name to start.'],
+  account: ['Compte', 'Account'],
+  guestAccount: [
+    'Compte invité : il existe seulement sur ce téléphone. Ajoute un courriel pour le garder si tu changes de téléphone.',
+    'Guest account: it only lives on this phone. Add an email to keep it if you change phones.',
+  ],
+  saveAccount: ['Sauvegarder mon compte', 'Save my account'],
+  signedInAs: ['Connecté : {email}', 'Signed in: {email}'],
+  signOut: ['Se déconnecter', 'Sign out'],
+  signOutGuest: [
+    'Sans courriel, ce compte invité sera perdu. Se déconnecter quand même ?',
+    'Without an email, this guest account will be lost. Sign out anyway?',
+  ],
+  deleteAccount: ['Supprimer mon compte', 'Delete my account'],
+  deleteConfirm: [
+    'Tout sera effacé (liste, goûts, foyer). Les prix partagés restent, mais anonymes. Continuer ?',
+    'Everything will be erased (list, tastes, household). Shared prices stay, but anonymous. Continue?',
+  ],
+  confirm: ['Confirmer', 'Confirm'],
+  emailTaken: ['Ce courriel est déjà utilisé.', 'That email is already used.'],
+  passwordTooShort: ['Au moins 8 caractères.', 'At least 8 characters.'],
+  invalidEmail: ['Courriel invalide.', 'Invalid email.'],
+
+  // Household
+  household: ['Mon foyer', 'My household'],
+  householdHint: [
+    'Les allergies et régimes de chacun s’appliquent à tous les repas. Les quantités suivent le nombre de portions.',
+    'Everyone’s allergies and diets apply to every meal. Quantities follow the number of portions.',
+  ],
+  you: ['Toi', 'You'],
+  addMember: ['Ajouter une personne', 'Add someone'],
+  memberName: ['Prénom', 'First name'],
+  kindAdult: ['Adulte', 'Adult'],
+  kindTeen: ['Ado', 'Teen'],
+  kindChild: ['Enfant', 'Child'],
+  cookingFor: ['Recettes pour {n} portion(s)', 'Recipes for {n} serving(s)'],
+  mealsPerWeek: ['Soupers planifiés par semaine', 'Dinners planned per week'],
+  edit: ['Modifier', 'Edit'],
+  saveButton: ['Enregistrer', 'Save'],
+
+  // Scan
+  scanAim: ['Vise le code-barres d’un produit', 'Point at a product barcode'],
+  cameraPermission: [
+    'GrocerEZ utilise la caméra seulement pour lire les codes-barres. Aucune photo n’est envoyée.',
+    'GrocerEZ only uses the camera to read barcodes. No photo is sent.',
+  ],
+  allowCamera: ['Autoriser la caméra', 'Allow the camera'],
+  typeBarcode: ['ou tape les chiffres du code-barres', 'or type the barcode digits'],
+  lookUp: ['Chercher', 'Look up'],
+  scanAgain: ['Scanner un autre', 'Scan another'],
+  notFoundTitle: ['Produit inconnu', 'Unknown product'],
+  notFoundText: [
+    'Personne ne l’a encore ajouté. Ajoute-le : tu seras le premier !',
+    'Nobody has added it yet. Add it and be the first!',
+  ],
+  offFoundText: [
+    'Trouvé dans Open Food Facts. Vérifie les infos, puis entre le prix.',
+    'Found in Open Food Facts. Check the details, then enter the price.',
+  ],
+  addThisProduct: ['Ajouter ce produit', 'Add this product'],
+  addPrice: ['Entrer le prix', 'Enter the price'],
+  receiptNote: [
+    'La lecture des reçus demande une version de l’app installée (pas Expo Go). Elle arrive après le code-barres.',
+    'Reading receipts needs an installed build of the app (not Expo Go). It comes after barcodes.',
+  ],
+  orSearch: ['Ou cherche un produit', 'Or search for a product'],
+  webNoCamera: [
+    'La caméra n’est pas offerte dans l’aperçu web : tape le code-barres.',
+    'The camera isn’t available in the web preview: type the barcode.',
+  ],
+  badBarcode: ['Ce n’est pas un code-barres de produit.', 'That isn’t a product barcode.'],
+
+  // New product
+  newProduct: ['Nouveau produit', 'New product'],
+  productNameFr: ['Nom (comme sur l’emballage)', 'Name (as on the package)'],
+  brand: ['Marque', 'Brand'],
+  size: ['Format', 'Size'],
+  unitUnits: ['unités', 'units'],
+  whatIsIt: ['C’est quoi ?', 'What is it?'],
+  whatIsItHint: [
+    'Ça permet de le comparer avec les produits semblables et de l’utiliser dans les recettes.',
+    'This lets the app compare it with similar products and use it in recipes.',
+  ],
+  noneOfThese: ['Autre chose', 'Something else'],
+  fromOff: ['Allergènes et nutrition : Open Food Facts', 'Allergens and nutrition: Open Food Facts'],
+  createAndPrice: ['Ajouter et entrer le prix', 'Add it and enter the price'],
+  fillRequired: ['Il manque le nom ou le format.', 'The name or size is missing.'],
+
+  // Chef picks
+  picksTitle: ['3 idées pour toi', '3 ideas for you'],
+  chefIdeas: ['Idées', 'Ideas'],
+  picksPlaceholder: ['Envie de… (poulet, rapide, pas cher)', 'Craving… (chicken, quick, cheap)'],
+  picksAi: ['Choisi par l’IA à partir des vrais prix', 'Picked by AI from real prices'],
+  picksRules: ['Choisi selon les spéciaux, le prix et tes goûts', 'Picked from deals, price and your taste'],
+  reasonOnSale: ['{item} en spécial chez {store}', '{item} on sale at {store}'],
+  reasonCheap: ['Seulement {price} par portion', 'Only {price} per serving'],
+  reasonTaste: ['Ça ressemble à ce que tu aimes', 'Looks like what you like'],
+  reasonQuick: ['Prêt en {minutes} min', 'Ready in {minutes} min'],
+  reasonAsked: ['Ce que tu as demandé', 'What you asked for'],
+  reasonNew: ['À essayer', 'Worth a try'],
+  addToWeek: ['Ajouter à ma semaine', 'Add to my week'],
+  addedToWeek: ['Dans ma semaine', 'In my week'],
+  pricesIncomplete: ['Prix à compléter', 'Prices incomplete'],
+  weekProgress: ['{planned} / {target} soupers cette semaine', '{planned} / {target} dinners this week'],
+  forServings: ['pour {n}', 'for {n}'],
+
+  // Product page
+  allergensUnknown: [
+    'Pas d’info sur les allergènes pour ce produit : lis l’étiquette.',
+    'No allergen info for this product: read the label.',
+  ],
+  nutritionFromProduct: ['Valeurs du produit (Open Food Facts)', 'This product’s values (Open Food Facts)'],
+  noPriceYet: ['Pas encore de prix. Tu l’as vu en magasin ?', 'No price yet. Seen it in a store?'],
 } as const;
 
 // Allergen / diet labels (keys match backend/app/dietary.py)
@@ -281,19 +414,20 @@ const LangContext = createContext<LangContextValue | null>(null);
 
 export function LangProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>('fr');
+  const { user } = useSession();
 
   // The language lives in the user's profile on the server.
   useEffect(() => {
-    api
-      .profile()
-      .then((p) => setLangState(p.lang))
-      .catch(() => {});
-  }, []);
+    if (user) setLangState(user.lang);
+  }, [user]);
 
-  const setLang = useCallback((l: Lang) => {
-    setLangState(l);
-    api.updateProfile({ lang: l }).catch(() => {});
-  }, []);
+  const setLang = useCallback(
+    (l: Lang) => {
+      setLangState(l);
+      if (user) api.updateProfile({ lang: l }).catch(() => {});
+    },
+    [user],
+  );
 
   const value = useMemo<LangContextValue>(
     () => ({ lang, setLang, t: (key, vars) => translate(lang, key, vars) }),

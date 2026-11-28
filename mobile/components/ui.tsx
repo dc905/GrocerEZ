@@ -5,6 +5,8 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  TextInput,
+  type TextInputProps,
   View,
   type StyleProp,
   type TextStyle,
@@ -23,7 +25,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { API_URL } from '@/lib/api';
 import { haptic } from '@/lib/haptics';
 import { useLang } from '@/lib/i18n';
-import { colors, confidenceColors, radius, shadow, space } from '@/lib/theme';
+import { colors, confidenceColors, fonts, radius, shadow, space } from '@/lib/theme';
 import type { Confidence } from '@/lib/types';
 
 import { Text } from './Text';
@@ -105,8 +107,12 @@ export function PressableScale({
 }) {
   const scale = useSharedValue(1);
   const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  // Layout keys (flex: 1, alignSelf…) must sit on the outer Pressable, or a
+  // button given flex: 1 in a row won't grow.
+  const { outer, inner } = splitLayout(style);
   return (
     <Pressable
+      style={outer}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
@@ -120,9 +126,37 @@ export function PressableScale({
         haptic.tap();
         onPress?.();
       }}>
-      <Animated.View style={[style, animated, disabled && { opacity: 0.45 }]}>{children}</Animated.View>
+      <Animated.View style={[inner, animated, disabled && { opacity: 0.45 }]}>{children}</Animated.View>
     </Pressable>
   );
+}
+
+const OUTER_KEYS = new Set([
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'flexBasis',
+  'alignSelf',
+  'width',
+  'minWidth',
+  'maxWidth',
+  'margin',
+  'marginTop',
+  'marginBottom',
+  'marginLeft',
+  'marginRight',
+  'marginHorizontal',
+  'marginVertical',
+]);
+
+function splitLayout(style?: StyleProp<ViewStyle>): { outer: ViewStyle; inner: ViewStyle } {
+  const flat = (StyleSheet.flatten(style) ?? {}) as Record<string, unknown>;
+  const outer: Record<string, unknown> = {};
+  const inner: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(flat)) (OUTER_KEYS.has(k) ? outer : inner)[k] = v;
+  // The inner view fills the outer one when the outer one stretches.
+  if ('flex' in outer || 'width' in outer || 'flexGrow' in outer) inner.flexGrow = 1;
+  return { outer: outer as ViewStyle, inner: inner as ViewStyle };
 }
 
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -389,6 +423,34 @@ export function MascotSpot({ message, size = 44 }: { message?: string; size?: nu
           <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{message}</Text>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** Text input with the app's look. */
+export function Field({ label, style, ...props }: TextInputProps & { label?: string }) {
+  return (
+    <View style={{ gap: space(1) }}>
+      {label ? <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '600' }}>{label}</Text> : null}
+      <TextInput
+        placeholderTextColor={colors.faint}
+        accessibilityLabel={label ?? props.placeholder}
+        {...props}
+        style={[
+          {
+            backgroundColor: colors.card,
+            borderRadius: radius.md,
+            borderWidth: 1,
+            borderColor: colors.border,
+            paddingHorizontal: space(3),
+            paddingVertical: space(3),
+            fontSize: 16,
+            fontFamily: fonts['500'],
+            color: colors.text,
+          },
+          style,
+        ]}
+      />
     </View>
   );
 }

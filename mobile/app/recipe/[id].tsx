@@ -8,6 +8,7 @@ import { Text } from '@/components/Text';
 import { AllergenInfo, BlockedBanner, DietPills, NutritionCard } from '@/components/Health';
 import {
   Appear,
+  Banner,
   Button,
   Card,
   ErrorState,
@@ -57,7 +58,7 @@ export default function RecipeScreen() {
       <H1>{recipeTitle(data, lang)}</H1>
       <Row style={{ gap: space(3), flexWrap: 'wrap' }}>
         <Meta icon="time-outline" label={`${data.minutes} min`} />
-        <Meta icon="people-outline" label={`${data.servings} ${t('servings')}`} />
+        <Meta icon="people-outline" label={`${data.cook_servings} ${t('servings')}`} />
         <Meta icon="flame-outline" label={`${data.nutrition_per_serving.kcal} kcal`} />
         {data.tags
           .filter((x) => x.startsWith('cuisine:') || (x.startsWith('protein:') && x !== 'protein:none'))
@@ -68,6 +69,11 @@ export default function RecipeScreen() {
       <DietPills diets={data.diets} />
 
       {/* The two prices, side by side */}
+      {!data.price_complete ? (
+        <Banner tone="info" icon="help-circle">
+          {t('pricesIncomplete')}
+        </Banner>
+      ) : null}
       <Row style={{ gap: space(3) }}>
         <Card style={{ flex: 1, backgroundColor: colors.primarySoft }}>
           <Text style={{ fontSize: 26, fontWeight: '800', color: colors.primary }}>

@@ -11,12 +11,16 @@ import type { Store } from '@/lib/types';
 
 import { Button, Chip, H2, Muted } from './ui';
 
+// People enter many prices in the same store in a row: remember the last one.
+let lastStoreId: number | undefined;
+
 /** Crowdsourcing: anyone in a store can confirm or correct a price. */
 export function ReportPriceSheet({
   productId,
   productLabel,
   visible,
   initialStoreId,
+  source = 'manual',
   onClose,
   onSent,
 }: {
@@ -24,6 +28,7 @@ export function ReportPriceSheet({
   productLabel: string;
   visible: boolean;
   initialStoreId?: number;
+  source?: 'manual' | 'scan';
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -37,7 +42,7 @@ export function ReportPriceSheet({
 
   useEffect(() => {
     if (!visible) return;
-    setStoreId(initialStoreId);
+    setStoreId(initialStoreId ?? lastStoreId);
     setText('');
     setSale(false);
     setError(null);
@@ -60,7 +65,9 @@ export function ReportPriceSheet({
         price_cents: cents,
         kind: sale ? 'sale' : 'regular',
         valid_until: validUntil,
+        source,
       });
+      lastStoreId = storeId;
       onSent();
       onClose();
     } catch (e) {
@@ -97,9 +104,12 @@ export function ReportPriceSheet({
               onChangeText={setText}
               placeholder="4,99"
               keyboardType="decimal-pad"
+              autoFocus
               accessibilityLabel={t('price')}
+              placeholderTextColor={colors.faint}
               style={{
                 flex: 1,
+                minWidth: 0,
                 fontSize: 22,
                 fontWeight: '700',
                 borderWidth: 1,

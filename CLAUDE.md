@@ -9,7 +9,9 @@ Montreal grocery price comparison + meal planner. Monorepo:
 
 ```bash
 # backend (from backend/)
-python -m app.seed                 # drop + recreate schema, load demo data (DATABASE_URL)
+python -m app.seed                 # drop + recreate schema, load DEMO data (fake prices + demo user)
+python -m app.seed --real          # drop + recreate schema, catalogue only (what production uses)
+python -m app.admin stats          # also: make-admin <email>, import-flyer <csv> [--dry-run]
 uvicorn app.main:app --reload
 pytest -q                          # needs Postgres; TEST_DATABASE_URL, default .../grocerez_test
 ruff check . && ruff format .
@@ -31,8 +33,11 @@ Always run the backend tests, `npm run typecheck` and `npm test` before committi
 - Recipes reference **`group_slug`** (substitutable products), never a specific product.
 - **Allergies and "never" ingredients are hard filters**, traces included. Diets are computed from `ingredient_groups`, never hand-tagged. Nutrition is information, never medical advice: don't add wording that calls a meal "safe" for a condition.
 - All user-facing strings go in `mobile/lib/i18n.tsx` in **French and English** (French first). No hard-coded UI text.
-- Schema changes: edit `backend/db/schema.sql` (no migration tool yet; the seed recreates everything).
-- No auth yet: the app runs as user 1 (`USER_ID` in `mobile/lib/api.ts`).
+- Schema changes: edit `backend/db/schema.sql` (no migration tool yet; the seed recreates everything). Once production has real data, also write the matching `ALTER TABLE` for it.
+- **Auth:** bearer tokens (`app/auth.py`). `/users/{user_id}/…` routers use `auth.require_owner`, so a token only reaches its own user. Never trust a `user_id` from a request body. `POST /auth/demo` exists only with `DEMO_LOGIN=1` (never in production). Mobile: `lib/session.tsx` holds the session; `api.ts` builds `/users/<me>` per call.
+- **Household:** allergies and diets of every member are merged into the hard filters (`services.user_filters`); recipe quantities scale to `services.cook_servings(user)`. Load members with `services.load_household` before filtering.
+- **Open Food Facts / AI:** network calls only in `off.fetch_product` and `llm.OpenAICompatible.complete`, both with short timeouts and returning None on failure. Tests mock them (`products_router.lookup_off`, `llm.get_provider`). Allergen data on products comes from OFF on the server, never from the phone. The AI only chooses among pre-filtered candidates and never sees personal data.
+- **Demo vs real data:** never add fake prices to real mode; demo-only code paths stay in `seed.py`.
 - The API address is resolved in `mobile/lib/api-url.ts` (env override, else the Expo dev server's host on port 8000).
 
 ## Conventions

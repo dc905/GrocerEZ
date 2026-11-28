@@ -1,6 +1,7 @@
 # Backend + database in one command:   docker compose up --build
 # API: http://localhost:8000   (docs at /docs)
 # Reset the demo data:                 docker compose exec api python -m app.seed
+# AI keys: put GROQ_API_KEY=... and LLM_PROVIDER=groq in a .env file next to this one (never commit it).
 services:
   db:
     image: postgres:16
@@ -22,6 +23,10 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql://grocerez:grocerez@db:5432/grocerez
+      SEED_MODE: demo        # fake prices for development; production uses "real"
+      DEMO_LOGIN: "1"        # "Voir la démo" button on the welcome screen (never in production)
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
     ports:
       - "8000:8000"
     depends_on:

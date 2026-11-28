@@ -24,6 +24,7 @@ def _ensure_database(url: str) -> None:
 def client():
     _ensure_database(TEST_URL)
     os.environ["DATABASE_URL"] = TEST_URL
+    os.environ["DEMO_LOGIN"] = "1"
 
     from fastapi.testclient import TestClient
 
@@ -34,4 +35,7 @@ def client():
     with connect(TEST_URL) as conn:
         seed(conn)
     with TestClient(app) as c:
+        # Most tests act as the seeded demo user (id 1).
+        token = c.post("/auth/demo").json()["token"]
+        c.headers["Authorization"] = f"Bearer {token}"
         yield c

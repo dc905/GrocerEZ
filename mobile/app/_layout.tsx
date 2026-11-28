@@ -15,6 +15,7 @@ import 'react-native-reanimated';
 
 import { LangProvider } from '@/lib/i18n';
 import { ProfileProvider } from '@/lib/profile';
+import { SessionProvider } from '@/lib/session';
 import { colors, fonts } from '@/lib/theme';
 
 export {
@@ -50,30 +51,37 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <LangProvider>
-        <ProfileProvider>
-          <ThemeProvider value={theme}>
-            <StatusBar style="dark" />
-            <Stack
-              screenOptions={{
-                headerTintColor: colors.primary,
-                headerBackButtonDisplayMode: 'minimal',
-                headerShadowVisible: false,
-                headerStyle: { backgroundColor: colors.bg },
-                headerTitleStyle: { fontFamily: fonts['700'], color: colors.text },
-                animation: 'slide_from_right',
-              }}>
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen name="product/[id]" options={{ title: '' }} />
-              <Stack.Screen name="recipe/[id]" options={{ title: '' }} />
-              <Stack.Screen
-                name="profile"
-                options={{ presentation: 'modal', title: '', animation: 'slide_from_bottom' }}
-              />
-            </Stack>
-          </ThemeProvider>
-        </ProfileProvider>
-      </LangProvider>
+      <SessionProvider>
+        <LangProvider>
+          <ProfileProvider>
+            <ThemeProvider value={theme}>
+              <StatusBar style="dark" />
+              <Stack
+                screenOptions={{
+                  headerTintColor: colors.primary,
+                  headerBackButtonDisplayMode: 'minimal',
+                  headerShadowVisible: false,
+                  headerStyle: { backgroundColor: colors.bg },
+                  headerTitleStyle: { fontFamily: fonts['700'], color: colors.text },
+                  animation: 'slide_from_right',
+                }}>
+                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                <Stack.Screen name="welcome" options={{ headerShown: false, animation: 'fade' }} />
+                <Stack.Screen
+                  name="add-product"
+                  options={{ presentation: 'modal', title: '', animation: 'slide_from_bottom' }}
+                />
+                <Stack.Screen name="product/[id]" options={{ title: '' }} />
+                <Stack.Screen name="recipe/[id]" options={{ title: '' }} />
+                <Stack.Screen
+                  name="profile"
+                  options={{ presentation: 'modal', title: '', animation: 'slide_from_bottom' }}
+                />
+              </Stack>
+            </ThemeProvider>
+          </ProfileProvider>
+        </LangProvider>
+      </SessionProvider>
     </GestureHandlerRootView>
   );
 }

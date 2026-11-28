@@ -190,23 +190,30 @@ function MealBody({ card }: { card: RecipeCard }) {
         </Text>
         <Row style={{ flexWrap: 'wrap', gap: space(1.5) }}>
           <Tag label={`${card.minutes} min`} icon="time-outline" />
-          <Tag label={`${card.servings} ${t('servings')}`} icon="people-outline" />
+          <Tag label={`${card.cook_servings} ${t('servings')}`} icon="people-outline" />
           <Tag label={`${card.nutrition_per_serving.kcal} kcal`} icon="flame-outline" />
           {tags.map((tag) => (
             <Tag key={tag} label={tagLabel(tag, lang)} />
           ))}
         </Row>
-        <Row style={{ alignItems: 'baseline', gap: space(1.5), marginTop: space(1) }}>
-          <Text style={{ fontSize: 30, fontWeight: '800', color: colors.primary, letterSpacing: -0.8 }}>
-            {money(card.cost_per_serving_cents, lang)}
-          </Text>
-          <Muted>{t('perServing')}</Muted>
-          <View style={{ flex: 1 }} />
-          <Muted>
-            {money(card.cost_to_buy_cents, lang)} {t('toBuy')}
-          </Muted>
-        </Row>
-        {card.best_store ? (
+        {card.price_complete ? (
+          <Row style={{ alignItems: 'baseline', gap: space(1.5), marginTop: space(1) }}>
+            <Text style={{ fontSize: 30, fontWeight: '800', color: colors.primary, letterSpacing: -0.8 }}>
+              {money(card.cost_per_serving_cents, lang)}
+            </Text>
+            <Muted>{t('perServing')}</Muted>
+            <View style={{ flex: 1 }} />
+            <Muted>
+              {money(card.cost_to_buy_cents, lang)} {t('toBuy')}
+            </Muted>
+          </Row>
+        ) : (
+          <Row style={{ gap: space(1.5), marginTop: space(1) }}>
+            <Icon name="help-circle-outline" size={18} color={colors.muted} />
+            <Text style={{ fontSize: 18, fontWeight: '700', color: colors.muted }}>{t('pricesIncomplete')}</Text>
+          </Row>
+        )}
+        {card.best_store && card.price_complete ? (
           <Row style={{ gap: space(1.5) }}>
             <Icon name="storefront-outline" size={14} color={colors.muted} />
             <Muted>

@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { money, quantity, tagLabel, timeAgo, unitPrice, weekday } from '../format';
+import { money, normalizeText, quantity, tagLabel, timeAgo, unitPrice, weekday } from '../format';
 import { translate } from '../i18n';
 import { parsePrice } from '../price-input';
 
@@ -23,6 +23,7 @@ describe('timeAgo', () => {
   const now = new Date('2026-11-24T12:00:00Z');
   it('rounds to minutes, hours and days', () => {
     expect(timeAgo('2026-11-24T11:50:00Z', 'en', now)).toBe('10 min ago');
+    expect(timeAgo('2026-11-24T11:59:50Z', 'fr', now)).toBe('à l’instant');
     expect(timeAgo('2026-11-24T09:00:00Z', 'fr', now)).toBe('il y a 3 h');
     expect(timeAgo('2026-11-23T12:00:00Z', 'en', now)).toBe('yesterday');
     expect(timeAgo('2026-11-20T12:00:00Z', 'fr', now)).toBe('il y a 4 j');
@@ -75,5 +76,22 @@ describe('allergen and diet labels', () => {
     expect(allergenLabel('wheat', 'en')).toBe('Wheat / gluten');
     expect(dietLabel('low-carb', 'fr')).toBe('Moins de glucides');
     expect(dietLabel('unknown', 'en')).toBe('unknown');
+  });
+});
+
+describe('normalizeText', () => {
+  it('ignores case and accents so French and English searches match', () => {
+    expect(normalizeText('Œufs Brûlés')).toBe('oeufs brules');
+    expect(normalizeText('CRÈME')).toBe('creme');
+  });
+});
+
+describe('new strings', () => {
+  it('fills variables in both languages', () => {
+    expect(translate('fr', 'reasonOnSale', { item: 'Poulet', store: 'Super C' })).toBe(
+      'Poulet en spécial chez Super C',
+    );
+    expect(translate('en', 'weekProgress', { planned: 2, target: 5 })).toBe('2 / 5 dinners this week');
+    expect(translate('fr', 'cookingFor', { n: 3 })).toBe('Recettes pour 3 portion(s)');
   });
 });

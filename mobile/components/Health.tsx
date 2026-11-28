@@ -8,7 +8,17 @@ import { Text } from './Text';
 import { Banner, Card, H2, Muted, Pill, Row } from './ui';
 
 /** Calories, carbs, sugars, fibre, protein in a compact grid. */
-export function NutritionCard({ title, n, footnote }: { title: string; n: Nutrition; footnote?: boolean }) {
+export function NutritionCard({
+  title,
+  n,
+  footnote,
+  caption,
+}: {
+  title: string;
+  n: Nutrition;
+  footnote?: boolean;
+  caption?: string;
+}) {
   const { t, lang } = useLang();
   const g = (v: number) => `${lang === 'fr' ? String(v).replace('.', ',') : v} g`;
   const cells: [string, string][] = [
@@ -29,6 +39,7 @@ export function NutritionCard({ title, n, footnote }: { title: string; n: Nutrit
           </View>
         ))}
       </Row>
+      {caption ? <Muted style={{ fontSize: 11 }}>{caption}</Muted> : null}
       {footnote ? <Muted style={{ fontSize: 11, lineHeight: 15 }}>{t('notMedical')}</Muted> : null}
     </Card>
   );

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 
-from . import pricing
+from . import household, pricing
 from .dietary import GroupInfo
 from .pricing import Offer, Report, StorePrice
 
@@ -65,6 +65,8 @@ def group_offers(conn: psycopg.Connection) -> tuple[dict[str, list[Offer]], dict
     offers: dict[str, list[Offer]] = {}
     for pid, prices in current_prices(conn).items():
         p = prods[pid]
+        if p["group_slug"] is None:
+            continue  # not a recipe ingredient: can't stand in for anything
         for sp in prices:
             offers.setdefault(p["group_slug"], []).append(
                 Offer(pid, f"{p['brand']} {p['name_en']}", sp.store_id, sp.price_cents, p["size_value"], sp.kind)
@@ -114,8 +116,46 @@ def group_infos(conn: psycopg.Connection) -> dict[str, GroupInfo]:
     return {slug: group_info(g) for slug, g in groups(conn).items()}
 
 
+def product_info(product: dict, infos: dict[str, GroupInfo]) -> GroupInfo | None:
+    """Allergens for one product: its group's, plus its own from Open Food Facts.
+    Both are merged (never replaced), because allergies are a hard filter.
+    None = we know nothing about it."""
+    base = infos.get(product["group_slug"]) if product["group_slug"] else None
+    own_a, own_t = product.get("allergens"), product.get("traces")
+    if base is None and own_a is None:
+        return None
+    if base is None:
+        return GroupInfo(slug="", unit=product["size_unit"], allergens=tuple(own_a or ()), traces=tuple(own_t or ()))
+    return GroupInfo(
+        slug=base.slug,
+        unit=base.unit,
+        animal=base.animal,
+        allergens=tuple(sorted(set(base.allergens) | set(own_a or ()))),
+        traces=tuple(sorted(set(base.traces) | set(own_t or ()))),
+        kcal=base.kcal,
+        carbs_g=base.carbs_g,
+        sugars_g=base.sugars_g,
+        fibre_g=base.fibre_g,
+        protein_g=base.protein_g,
+    )
+
+
+def load_household(conn: psycopg.Connection, user: dict) -> dict:
+    """Attach the people this user cooks for (see household.py)."""
+    user["household"] = conn.execute(
+        "SELECT id, name, kind, allergies, diets FROM household_members WHERE user_id=%s ORDER BY id", (user["id"],)
+    ).fetchall()
+    return user
+
+
 def user_filters(user: dict) -> tuple[list[str], list[str], list[str]]:
-    return list(user["allergies"]), list(user["diets"]), list(user["never_groups"])
+    """Allergies and diets of the whole household; "never" ingredients are the user's."""
+    allergies, diets = household.merged_filters(user["allergies"], user["diets"], user.get("household", []))
+    return allergies, diets, list(user["never_groups"])
+
+
+def cook_servings(user: dict | None) -> int | None:
+    return household.servings_to_cook(user.get("household", [])) if user else None
 
 
 def store_price_json(sp: StorePrice, store: dict, product: dict) -> dict:
@@ -150,6 +190,7 @@ def product_summary(product: dict, prices: list[StorePrice], store_map: dict[int
         "brand": product["brand"],
         "category": product["category"],
         "emoji": product["emoji"],
+        "image_url": product.get("image_url"),
         "size_value": product["size_value"],
         "size_unit": product["size_unit"],
         "store_brand": product["store_brand_of"] is not None,

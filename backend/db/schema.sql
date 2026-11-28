@@ -6,8 +6,8 @@
 -- computed from those rows (see app/pricing.py), the same way Glassdoor
 -- shows a salary together with how many people reported it.
 
-DROP TABLE IF EXISTS purchases, ingredient_swipes, shopping_list_items, swipes, user_taste, users,
-    recipe_ingredients, recipes, price_reports, products, ingredient_groups, stores CASCADE;
+DROP TABLE IF EXISTS household_members, sessions, purchases, ingredient_swipes, shopping_list_items, swipes,
+    user_taste, users, recipe_ingredients, recipes, price_reports, products, ingredient_groups, stores CASCADE;
 
 CREATE TABLE stores (
     id          SERIAL PRIMARY KEY,
@@ -42,7 +42,8 @@ CREATE TABLE products (
     slug            TEXT NOT NULL UNIQUE,
     -- Products that can replace each other share a group (e.g. "milk-2pct").
     -- Recipes point at groups, so the app can pick the cheapest product.
-    group_slug      TEXT NOT NULL REFERENCES ingredient_groups (slug),
+    -- NULL = scanned product that isn't a recipe ingredient (chips, soap...).
+    group_slug      TEXT REFERENCES ingredient_groups (slug),
     name_en         TEXT NOT NULL,
     name_fr         TEXT NOT NULL,
     brand           TEXT NOT NULL,
@@ -51,8 +52,16 @@ CREATE TABLE products (
     size_unit       TEXT NOT NULL CHECK (size_unit IN ('g', 'ml', 'unit')),
     store_brand_of  INT REFERENCES stores (id),   -- NULL = national brand
     barcode         TEXT UNIQUE,
-    nutriscore      CHAR(1),                      -- from Open Food Facts later
-    emoji           TEXT NOT NULL DEFAULT '🛒'
+    nutriscore      CHAR(1),                      -- from Open Food Facts
+    emoji           TEXT NOT NULL DEFAULT '🛒',
+    -- Product-level data from Open Food Facts. NULL = unknown: fall back to the group.
+    image_url       TEXT,
+    allergens       TEXT[],
+    traces          TEXT[],
+    nutrition_100   JSONB,                        -- {kcal, carbs_g, sugars_g, fibre_g, protein_g} per 100 g/ml
+    off_synced_at   TIMESTAMPTZ,
+    created_by      INT,                          -- user who added it by scanning (NULL = catalogue)
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX products_group_idx ON products (group_slug);
 
@@ -65,7 +74,7 @@ CREATE TABLE price_reports (
     source       TEXT NOT NULL CHECK (source IN ('receipt', 'flyer', 'scan', 'manual')),
     observed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     valid_until  DATE,                            -- sale end date (flyers)
-    user_id      INT,
+    user_id      INT,                             -- who reported it (NULL = import / demo)
     CHECK (kind = 'regular' OR valid_until IS NOT NULL)
 );
 CREATE INDEX price_reports_lookup_idx
@@ -97,12 +106,39 @@ CREATE TABLE recipe_ingredients (
 CREATE TABLE users (
     id              SERIAL PRIMARY KEY,
     display_name    TEXT NOT NULL,
+    -- Accounts start as "guest" (a token on the phone). Adding an email and a
+    -- password lets the person sign in again on another phone.
+    email           TEXT UNIQUE,
+    password_hash   TEXT,
+    is_admin        BOOLEAN NOT NULL DEFAULT false,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    meals_per_week  INT NOT NULL DEFAULT 5 CHECK (meals_per_week BETWEEN 1 AND 21),
     lang            TEXT NOT NULL DEFAULT 'fr' CHECK (lang IN ('fr', 'en')),
     neighbourhood   TEXT,
     allergies       TEXT[] NOT NULL DEFAULT '{}',   -- hard filter, see app/dietary.py
     diets           TEXT[] NOT NULL DEFAULT '{}',   -- vegetarian, gluten-free, low-carb...
     never_groups    TEXT[] NOT NULL DEFAULT '{}',   -- ingredients swiped "never"
     favourite_store_ids INT[] NOT NULL DEFAULT '{}'
+);
+
+-- Only a hash of each sign-in token is stored, never the token itself.
+CREATE TABLE sessions (
+    token_hash    TEXT PRIMARY KEY,
+    user_id       INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- People the user cooks for. Their allergies and diets apply to every meal,
+-- and their portions scale recipes and shopping quantities.
+CREATE TABLE household_members (
+    id          SERIAL PRIMARY KEY,
+    user_id     INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    kind        TEXT NOT NULL DEFAULT 'adult' CHECK (kind IN ('adult', 'teen', 'child')),
+    allergies   TEXT[] NOT NULL DEFAULT '{}',
+    diets       TEXT[] NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE user_taste (

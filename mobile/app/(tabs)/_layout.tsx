@@ -1,9 +1,10 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { View } from 'react-native';
 
-import { Icon, type IconName } from '@/components/ui';
+import { ErrorState, Icon, Loading, type IconName } from '@/components/ui';
 import { haptic } from '@/lib/haptics';
 import { useLang } from '@/lib/i18n';
+import { useSession } from '@/lib/session';
 import { colors, fonts, shadow } from '@/lib/theme';
 
 function TabIcon({ name, focused }: { name: IconName; focused: boolean }) {
@@ -35,6 +36,10 @@ function ScanIcon({ focused }: { focused: boolean }) {
 
 export default function TabLayout() {
   const { t } = useLang();
+  const { status, refresh } = useSession();
+  if (status === 'loading') return <Loading />;
+  if (status === 'signedOut') return <Redirect href="/welcome" />;
+  if (status === 'offline') return <ErrorState error={new Error(t('errorTitle'))} onRetry={refresh} />;
   return (
     <Tabs
       screenListeners={{ tabPress: () => haptic.tap() }}

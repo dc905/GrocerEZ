@@ -19,6 +19,7 @@ export function unitPrice(cents: number, label: string, lang: Lang): string {
 /** "2 days ago" / "il y a 2 j" */
 export function timeAgo(iso: string, lang: Lang, now: Date = new Date()): string {
   const minutes = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60000));
+  if (minutes < 1) return lang === 'fr' ? 'à l’instant' : 'just now';
   if (minutes < 60) return lang === 'fr' ? `il y a ${minutes} min` : `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return lang === 'fr' ? `il y a ${hours} h` : `${hours}h ago`;
@@ -89,4 +90,9 @@ export function tagLabel(tag: string, lang: Lang): string {
   const t = TAGS[tag];
   if (t) return lang === 'fr' ? t[0] : t[1];
   return tag.split(':').pop() ?? tag;
+}
+
+/** Lowercase without accents, for search: "Œufs" and "oeufs" match. */
+export function normalizeText(text: string): string {
+  return text.toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae').normalize('NFD').replace(/[̀-ͯ]/g, '');
 }

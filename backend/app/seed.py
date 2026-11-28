@@ -1,13 +1,17 @@
-"""Create the schema and load demo data.
+"""Create the schema and load data.
 
-    python -m app.seed            # uses DATABASE_URL
+    python -m app.seed               # DEMO: catalogue + 90 days of FAKE prices + demo user
+    python -m app.seed --real        # REAL: catalogue only (stores, products, recipes), no prices, no users
+    python -m app.seed --if-empty    # only if the database is empty (used when the server starts)
 
-The price history is generated (90 days of receipts, scans and weekly flyer
-sales) so every screen has something to show. It is fake data.
+Both wipe the database first. In demo mode the price history is generated
+(receipts, scans and weekly flyer sales) so every screen has something to show.
+Real mode is what testers get: every price in it was reported by a person.
 """
 
 from __future__ import annotations
 
+import os
 import random
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -156,7 +160,7 @@ def generate_reports(now: datetime, seed: int = 42) -> list[dict]:
     return rows
 
 
-def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
+def seed(conn: psycopg.Connection, now: datetime | None = None, demo: bool = True) -> None:
     now = now or datetime.now(UTC)
     conn.execute(SCHEMA.read_text())
     store_ids: dict[str, int] = {}
@@ -207,17 +211,17 @@ def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
                 size,
                 unit,
                 store_ids.get(brand_store) if brand_store else None,
-                f"06{i:010d}",
+                f"06{i:010d}" if demo else None,  # demo barcodes are fake; real ones come from scans
                 nutri,
                 emoji,
             ),
         ).fetchone()["id"]
 
+    reports = generate_reports(now) if demo else []
     with conn.cursor() as cur:
         with cur.copy(
             "COPY price_reports (product_id, store_id, price_cents, kind, source, observed_at, valid_until) FROM STDIN"
         ) as copy:
-            reports = generate_reports(now)
             for r in reports:
                 copy.write_row(
                     (
@@ -242,6 +246,10 @@ def seed(conn: psycopg.Connection, now: datetime | None = None) -> None:
                 "INSERT INTO recipe_ingredients (recipe_id, group_slug, quantity, pantry) VALUES (%s,%s,%s,%s)",
                 (rid, group, qty, pantry),
             )
+
+    if not demo:
+        conn.commit()
+        return
 
     u = sd.DEMO_USER
     uid = conn.execute(
@@ -321,6 +329,8 @@ if __name__ == "__main__":
         if "--if-empty" in sys.argv and is_seeded(c):
             print("Database already has data: skipping seed (run without --if-empty to reset).")
             raise SystemExit(0)
-        seed(c)
+        real = "--real" in sys.argv or os.environ.get("SEED_MODE") == "real"
+        seed(c, demo=not real)
         n = c.execute("SELECT count(*) AS n FROM price_reports").fetchone()["n"]
-        print(f"Seeded {len(sd.PRODUCTS)} products, {len(sd.RECIPES)} recipes, {n} price reports.")
+        mode = "REAL (no prices yet)" if real else "DEMO (fake prices)"
+        print(f"Seeded {mode}: {len(sd.PRODUCTS)} products, {len(sd.RECIPES)} recipes, {n} price reports.")

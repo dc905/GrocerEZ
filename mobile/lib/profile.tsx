@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { api } from './api';
+import { useSession } from './session';
 import type { Profile } from './types';
 
 interface ProfileContextValue {
@@ -14,14 +15,17 @@ const ProfileContext = createContext<ProfileContextValue | null>(null);
 /** The signed-in user's profile (allergies, diets…), shared by every screen. */
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
+  const { user } = useSession();
+  const userId = user?.id;
 
   const reload = useCallback(async () => {
+    if (!userId) return setProfile(null);
     try {
       setProfile(await api.profile());
     } catch {
       // screens show their own error states
     }
-  }, []);
+  }, [userId]);
 
   const update = useCallback(async (patch: Parameters<typeof api.updateProfile>[0]) => {
     setProfile(await api.updateProfile(patch));

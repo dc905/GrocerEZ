@@ -6,11 +6,11 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from .. import dietary, pricing, services
+from .. import auth, dietary, household, pricing, services
 from ..db import get_conn
 from .chef import get_weights, require_user, taste_json
 
-router = APIRouter(tags=["users"])
+router = APIRouter(tags=["users"], dependencies=[Depends(auth.require_owner)])
 
 
 # --------------------------------------------------------------------------
@@ -27,12 +27,18 @@ def profile_json(conn: psycopg.Connection, user: dict) -> dict:
     ).fetchone()
     names = services.group_names(conn)
     return {
-        **user,
+        **{k: v for k, v in user.items() if k != "password_hash"},  # never send the hash
         "contributions": contributions,
         "swipes": swipes,
         "taste": taste_json(conn, get_weights(conn, user["id"])),
         "never_names": {g: names[g] for g in user["never_groups"] if g in names},
-        "options": {"allergies": list(dietary.ALLERGENS), "diets": list(dietary.DIETS)},
+        "options": {
+            "allergies": list(dietary.ALLERGENS),
+            "diets": list(dietary.DIETS),
+            "member_kinds": list(household.KINDS),
+        },
+        "portions": household.portions(user.get("household", [])),
+        "cook_servings": household.servings_to_cook(user.get("household", [])),
         "thresholds": {"low_carb_max_g": dietary.LOW_CARB_MAX_G, "low_sugar_max_g": dietary.LOW_SUGAR_MAX_G},
     }
 
@@ -50,6 +56,7 @@ class ProfilePatch(BaseModel):
     diets: list[str] | None = None
     never_groups: list[str] | None = None
     favourite_store_ids: list[int] | None = None
+    meals_per_week: int | None = Field(default=None, ge=1, le=21)
 
 
 @router.patch("/users/{user_id}")
@@ -74,6 +81,64 @@ def update_profile(user_id: int, body: ProfilePatch, conn: psycopg.Connection = 
         )
     for column, value in changes.items():  # column names come from the model, not the user
         conn.execute(f"UPDATE users SET {column} = %s WHERE id = %s", (value, user_id))
+    conn.commit()
+    return profile_json(conn, require_user(conn, user_id))
+
+
+# --------------------------------------------------------------------------
+# Household
+# --------------------------------------------------------------------------
+
+
+class MemberIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    kind: str = Field(default="adult", pattern="^(adult|teen|child)$")
+    allergies: list[str] = []
+    diets: list[str] = []
+
+
+def _check_member(body: MemberIn) -> tuple[list[str], list[str]]:
+    for field, valid, values in (
+        ("allergies", dietary.ALLERGENS, body.allergies),
+        ("diets", dietary.DIETS, body.diets),
+    ):
+        unknown = set(values) - set(valid)
+        if unknown:
+            raise HTTPException(422, f"Unknown {field}: {sorted(unknown)}")
+    return sorted(set(body.allergies)), sorted(set(body.diets))
+
+
+@router.post("/users/{user_id}/household", status_code=201)
+def add_member(user_id: int, body: MemberIn, conn: psycopg.Connection = Depends(get_conn)) -> dict:
+    user = require_user(conn, user_id)
+    if len(user["household"]) >= household.MAX_MEMBERS:
+        raise HTTPException(422, "Household is full")
+    allergies, diets = _check_member(body)
+    conn.execute(
+        "INSERT INTO household_members (user_id, name, kind, allergies, diets) VALUES (%s,%s,%s,%s,%s)",
+        (user_id, body.name.strip(), body.kind, allergies, diets),
+    )
+    conn.commit()
+    return profile_json(conn, require_user(conn, user_id))
+
+
+@router.put("/users/{user_id}/household/{member_id}")
+def update_member(user_id: int, member_id: int, body: MemberIn, conn: psycopg.Connection = Depends(get_conn)) -> dict:
+    allergies, diets = _check_member(body)
+    row = conn.execute(
+        """UPDATE household_members SET name=%s, kind=%s, allergies=%s, diets=%s
+           WHERE id=%s AND user_id=%s RETURNING id""",
+        (body.name.strip(), body.kind, allergies, diets, member_id, user_id),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Member not found")
+    conn.commit()
+    return profile_json(conn, require_user(conn, user_id))
+
+
+@router.delete("/users/{user_id}/household/{member_id}")
+def delete_member(user_id: int, member_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
+    conn.execute("DELETE FROM household_members WHERE id=%s AND user_id=%s", (member_id, user_id))
     conn.commit()
     return profile_json(conn, require_user(conn, user_id))
 
@@ -304,7 +369,10 @@ def home(user_id: int, conn: psycopg.Connection = Depends(get_conn)) -> dict:
     deals = []
     for pid, sps in prices.items():
         p = prods[pid]
-        if dietary.group_blocked_reasons(infos.get(p["group_slug"]), allergies, diets, never):
+        info = services.product_info(p, infos)
+        if info is None and (allergies or diets):
+            continue  # unknown ingredients: don't advertise it to someone with allergies or a diet
+        if dietary.group_blocked_reasons(info, allergies, diets, never):
             continue  # never advertise something you can't or won't eat
         for sp in sps:
             if sp.kind == "sale" and sp.savings_cents > 0:

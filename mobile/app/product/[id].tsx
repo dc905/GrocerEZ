@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 
 import { Text } from '@/components/Text';
 
@@ -71,7 +71,16 @@ export default function ProductScreen() {
 
       {/* 1. What it is */}
       <Row style={{ gap: space(4) }}>
-        <EmojiTile emoji={p.emoji} size={84} bg={colors.card} />
+        {p.image_url ? (
+          <Image
+            source={{ uri: p.image_url }}
+            style={{ width: 84, height: 84, borderRadius: 18, backgroundColor: colors.card }}
+            resizeMode="contain"
+            accessibilityIgnoresInvertColors
+          />
+        ) : (
+          <EmojiTile emoji={p.emoji} size={84} bg={colors.card} />
+        )}
         <View style={{ flex: 1, gap: space(1) }}>
           <H1>{productName(p, lang)}</H1>
           {p.brand ? (
@@ -91,7 +100,14 @@ export default function ProductScreen() {
       ) : null}
 
       {/* 2. Best price now, and is it a good price? */}
-      {best ? <BestNow detail={data} best={best} /> : null}
+      {best ? (
+        <BestNow detail={data} best={best} />
+      ) : (
+        <Card style={{ alignItems: 'center', gap: space(3) }}>
+          <Muted style={{ textAlign: 'center' }}>{t('noPriceYet')}</Muted>
+          <Button title={t('addPrice')} icon="pricetag-outline" onPress={() => openSheet()} />
+        </Card>
+      )}
 
       {/* 3. Every store, with the Glassdoor-style report count */}
       <H2>{t('pricesByStore')}</H2>
@@ -109,19 +125,28 @@ export default function ProductScreen() {
       <Button title={t('reportTitle')} variant="secondary" onPress={() => openSheet()} />
 
       {/* 4. Allergens and nutrition */}
-      <AllergenInfo
-        allergens={data.group.allergens}
-        traces={data.group.traces}
-        userAllergies={profile?.allergies ?? []}
-      />
-      <NutritionCard
-        title={
-          data.group.nutrition_basis === 'unit'
-            ? t('nutritionPerUnit')
-            : t('nutritionPer100', { u: data.group.nutrition_basis })
-        }
-        n={data.group.nutrition}
-      />
+      {data.group.allergens_unknown ? (
+        <Banner tone="warn" icon="help-circle">
+          {t('allergensUnknown')}
+        </Banner>
+      ) : (
+        <AllergenInfo
+          allergens={data.group.allergens}
+          traces={data.group.traces}
+          userAllergies={profile?.allergies ?? []}
+        />
+      )}
+      {data.group.nutrition ? (
+        <NutritionCard
+          title={
+            data.group.nutrition_basis === 'unit'
+              ? t('nutritionPerUnit')
+              : t('nutritionPer100', { u: data.group.nutrition_basis ?? 'g' })
+          }
+          n={data.group.nutrition}
+          caption={data.group.nutrition_source === 'product' ? t('nutritionFromProduct') : t('nutritionSource')}
+        />
+      ) : null}
 
       {/* 5. History */}
       <Card>

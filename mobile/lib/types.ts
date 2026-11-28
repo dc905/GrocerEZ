@@ -31,12 +31,14 @@ export interface StorePrice {
 export interface ProductSummary {
   id: number;
   slug: string;
-  group_slug: string;
+  /** null = scanned product that isn't a recipe ingredient (chips, soap…) */
+  group_slug: string | null;
   name_en: string;
   name_fr: string;
   brand: string;
   category: string;
   emoji: string;
+  image_url: string | null;
   size_value: number;
   size_unit: 'g' | 'ml' | 'unit';
   store_brand: boolean;
@@ -64,17 +66,22 @@ export interface ProductDetail {
   range_90d: { low_cents: number; high_cents: number } | null;
   by_store: StorePrice[];
   missing_stores: string[];
+  missing_store_ids: number[];
   reports_30d: number;
   history: HistoryPoint[];
   alternatives: ProductSummary[];
   used_in: RecipeRef[];
   group: {
-    slug: string;
+    slug: string | null;
     allergens: string[];
     traces: string[];
+    /** no allergen data at all: the app says to read the label */
+    allergens_unknown: boolean;
     animal: string | null;
-    nutrition_basis: 'g' | 'ml' | 'unit';
-    nutrition: Nutrition;
+    nutrition_basis: 'g' | 'ml' | 'unit' | null;
+    nutrition: Nutrition | null;
+    /** 'product' = this product's own values (Open Food Facts), 'generic' = approximate for the group */
+    nutrition_source: 'product' | 'generic' | null;
   };
 }
 
@@ -95,10 +102,14 @@ export interface RecipeCard extends RecipeRef {
   blocked_reasons: string[];
   minutes: number;
   servings: number;
+  /** servings for the household (quantities and costs are scaled to this) */
+  cook_servings: number;
   tags: string[];
   cost_to_buy_cents: number;
   cost_per_serving_cents: number;
   coverage: number;
+  /** false = too many ingredient prices are missing to show a total */
+  price_complete: boolean;
   best_store: { store_id: number; store_name: string; total_cents: number } | null;
   ingredient_count: number;
 }
@@ -155,6 +166,23 @@ export interface WeekPlan {
   meals: RecipeCard[];
   total_to_buy_cents: number;
   taste: Taste;
+  progress: { planned: number; target: number; remaining: number; done: boolean };
+  cook_servings: number;
+}
+
+export type PickReason =
+  | { code: 'on_sale'; item: string; store: string; count: number }
+  | { code: 'cheap'; cents: number }
+  | { code: 'taste' }
+  | { code: 'quick'; minutes: number }
+  | { code: 'asked' }
+  | { code: 'new' };
+
+export interface ChefPicks {
+  source: 'ai' | 'rules';
+  provider: string | null;
+  request: string;
+  picks: { recipe: RecipeCard; reasons: PickReason[]; reason_text: string | null }[];
 }
 
 export interface StoreTotal {
@@ -216,16 +244,74 @@ export interface Home {
   stats: { products_tracked: number; price_reports_30d: number };
 }
 
+export type MemberKind = 'adult' | 'teen' | 'child';
+
+export interface HouseholdMember {
+  id: number;
+  name: string;
+  kind: MemberKind;
+  allergies: string[];
+  diets: string[];
+}
+
+export interface Me {
+  id: number;
+  display_name: string;
+  lang: Lang;
+  email: string | null;
+  is_guest: boolean;
+  is_admin: boolean;
+}
+
+export interface Session {
+  token: string;
+  user: Me;
+}
+
+export interface OffSuggestion {
+  barcode: string;
+  name_fr: string;
+  name_en: string;
+  brand: string;
+  size_value: number | null;
+  size_unit: 'g' | 'ml' | 'unit' | null;
+  allergens: string[];
+  traces: string[];
+  nutriscore: string | null;
+  image_url: string | null;
+  group_slug: string | null;
+}
+
+export type BarcodeResult =
+  | { status: 'known'; barcode: string; product: ProductSummary }
+  | { status: 'suggestion'; barcode: string; suggestion: OffSuggestion }
+  | { status: 'unknown'; barcode: string };
+
+export interface NewProduct {
+  barcode?: string | null;
+  name_fr: string;
+  name_en?: string | null;
+  brand: string;
+  size_value: number;
+  size_unit: 'g' | 'ml' | 'unit';
+  group_slug: string | null;
+}
+
 export interface Profile {
   id: number;
   display_name: string;
   lang: Lang;
+  email: string | null;
+  meals_per_week: number;
+  household: HouseholdMember[];
+  portions: number;
+  cook_servings: number;
   neighbourhood: string | null;
   allergies: string[];
   diets: string[];
   never_groups: string[];
   never_names: Record<string, GroupName>;
-  options: { allergies: string[]; diets: string[] };
+  options: { allergies: string[]; diets: string[]; member_kinds: MemberKind[] };
   thresholds: { low_carb_max_g: number; low_sugar_max_g: number };
   favourite_store_ids: number[];
   contributions: number;
