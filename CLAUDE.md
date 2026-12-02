@@ -38,6 +38,8 @@ Always run the backend tests, `npm run typecheck` and `npm test` before committi
 - **Household:** allergies and diets of every member are merged into the hard filters (`services.user_filters`); recipe quantities scale to `services.cook_servings(user)`. Load members with `services.load_household` before filtering.
 - **Open Food Facts / AI:** network calls only in `off.fetch_product` and `llm.OpenAICompatible.complete`, both with short timeouts and returning None on failure. Tests mock them (`products_router.lookup_off`, `llm.get_provider`). Allergen data on products comes from OFF on the server, never from the phone. The AI only chooses among pre-filtered candidates and never sees personal data.
 - **Demo vs real data:** never add fake prices to real mode; demo-only code paths stay in `seed.py`.
+- **App name:** only in `mobile/lib/brand.ts` (UI strings use `{app}`), `mobile/app.json` and `mobile/public/manifest.json`. The name isn't final: never hard-code it elsewhere.
+- **Web version:** `lib/pwa.ts` (install tags + `installMode`, unit-tested), `components/InstallCard.tsx` (iPhone guide / Android install), `components/WebBarcodeScanner.web.tsx` (ZXing in the browser; the native file is a stub). `public/` is copied as-is into the web build.
 - The API address is resolved in `mobile/lib/api-url.ts` (env override, else the Expo dev server's host on port 8000).
 
 ## Conventions

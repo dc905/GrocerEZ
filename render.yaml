@@ -1,7 +1,7 @@
 # Render Blueprint: Dashboard -> New -> Blueprint -> pick this repo.
-# Creates the API (Docker, free plan). The database is NOT created here:
-# paste a DATABASE_URL from Neon (free, doesn't expire) when Render asks.
-# Full steps: docs/DEPLOY.md
+# Creates the API (Docker, free plan) and the web version of the app (static site).
+# The database is NOT created here: paste a DATABASE_URL from Neon (free, doesn't
+# expire) when Render asks. Full steps: docs/DEPLOY.md
 services:
   - type: web
     name: grocerez-api
@@ -20,3 +20,18 @@ services:
         value: groq
       - key: GROQ_API_KEY
         sync: false
+
+  # The web version testers open on their phone (iPhone: Share > Add to Home Screen).
+  - type: web
+    name: grocerez-web
+    runtime: static
+    rootDir: mobile
+    buildCommand: npm ci && npx expo export --platform web
+    staticPublishPath: dist
+    routes:
+      - type: rewrite          # links like /chef or /product/12 load the app
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: EXPO_PUBLIC_API_URL
+        sync: false            # the API's address, e.g. https://grocerez-api.onrender.com

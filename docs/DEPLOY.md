@@ -1,5 +1,15 @@
 # Putting GrocerEZ online (free)
 
+## Your checklist (about 20 minutes)
+
+1. [ ] **Neon**: create the free database, copy its connection string (section 1).
+2. [ ] **Render**: New → Blueprint → this repo. Paste the Neon string as `DATABASE_URL`. Leave `GROQ_API_KEY` empty for now if you don't have one. Click Apply (section 2).
+3. [ ] When `grocerez-api` is live, copy its address (like `https://grocerez-api.onrender.com`) into `grocerez-web`'s `EXPO_PUBLIC_API_URL` (Render → grocerez-web → Environment), then **Manual Deploy**.
+4. [ ] Open `grocerez-web`'s address on your phone. iPhone: tap **Comment faire** on Home and follow the 3 steps. Android: tap **Installer**.
+5. [ ] Make yourself admin (section 4).
+
+Everything below explains each step.
+
 Testers can't use your laptop's backend, so the API and database need to run on the internet. This guide uses two free services:
 
 | Piece | Service | Why |
@@ -32,7 +42,15 @@ Budget: $0. About 20 minutes the first time.
 
 `render.yaml` also sets `DEMO_LOGIN=0`, so the "demo" sign-in doesn't exist in production.
 
-## 3. Point the app at it
+## 3. The web version (for iPhones, and anyone without the APK)
+
+The Blueprint also creates **grocerez-web**, a static site built from `mobile/` with `expo export --platform web`. It's free and doesn't fall asleep like the API.
+
+- It needs the API's address at **build** time: set `EXPO_PUBLIC_API_URL` on grocerez-web to your grocerez-api URL, then redeploy. (Changing it later = redeploy again.)
+- Camera scanning works in the browser too (iPhone Safari included) because Render serves it over HTTPS. Phones ask for camera permission the first time.
+- On Home, iPhone visitors see a card that walks them through **Share → Sur l'écran d'accueil → Ajouter**. Android Chrome shows a real **Installer** button. Once installed, the app opens full screen with its own icon.
+
+## 3b. Point the phone app (Expo Go / APK) at it
 
 In `mobile/.env` (never committed):
 

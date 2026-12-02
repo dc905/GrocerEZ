@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
+import { InstallCard } from '@/components/InstallCard';
 import { ProductRow } from '@/components/ProductRow';
 import { Text } from '@/components/Text';
 import {
@@ -66,6 +67,8 @@ export default function HomeScreen() {
           </PressableScale>
         </Row>
       </Appear>
+
+      <InstallCard />
 
       <Appear index={1}>
         <SavingsCard savings={data.savings} />

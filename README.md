@@ -143,6 +143,7 @@ CI (GitHub Actions) runs lint, type checks and both test suites on every push.
 - [x] Flyer deals: admin CSV import (typed from flyers, never scraped)
 - [x] Household members (allergies, diets, portions) and dinners per week
 - [x] Real mode (no fake data) + deploy guide (Neon + Render) + tester guide
+- [x] Installable web version: iPhone "Add to Home Screen" guide, Android install button, camera barcode scanning in the browser
 - [ ] Recipes from a recipe API (Spoonacular / TheMealDB) mapped to ingredient groups
 - [x] Database migrations (`db/migrations/`, applied on server start)
 - [ ] Household: per-person plates, budget per week, pantry ("I already have rice")

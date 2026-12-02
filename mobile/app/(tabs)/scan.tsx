@@ -6,6 +6,7 @@ import { Platform, View } from 'react-native';
 import { Text } from '@/components/Text';
 
 import { ProductRow } from '@/components/ProductRow';
+import { WebBarcodeScanner } from '@/components/WebBarcodeScanner';
 import { ReportPriceSheet } from '@/components/ReportPriceSheet';
 import { Banner, Button, Card, Chip, Field, H1, H2, Icon, MascotSpot, Muted, Row, Screen } from '@/components/ui';
 import { ApiError, api } from '@/lib/api';
@@ -35,6 +36,9 @@ export default function ScanScreen() {
   const [sheetFor, setSheetFor] = useState<ProductSummary | null>(null);
   const [thanks, setThanks] = useState(false);
   const lastCode = useRef<string | null>(null);
+  // Web version: the browser camera is opened on a tap (browsers require it).
+  const [webCam, setWebCam] = useState(false);
+  const [webError, setWebError] = useState<'unsupported' | 'blocked' | null>(null);
 
   // Manual search (products without a barcode, like fruit and vegetables).
   const [query, setQuery] = useState('');
@@ -129,9 +133,43 @@ export default function ScanScreen() {
         <>
           {/* Camera */}
           {!canUseCamera ? (
-            <Banner tone="info" icon="information-circle">
-              {t('webNoCamera')}
-            </Banner>
+            webError ? (
+              <Banner tone="info" icon="information-circle">
+                {webError === 'blocked' ? t('cameraBlocked') : t('webNoCamera')}
+              </Banner>
+            ) : webCam && focused && !result && !sheetFor ? (
+              <View>
+                <View>
+                  <WebBarcodeScanner
+                    active
+                    onCode={(code) => lookUp(code)}
+                    onError={(reason) => {
+                      setWebError(reason);
+                      setWebCam(false);
+                    }}
+                  />
+                  <Text
+                    style={{
+                      position: 'absolute',
+                      bottom: space(3),
+                      alignSelf: 'center',
+                      color: '#fff',
+                      fontWeight: '700',
+                    }}>
+                    {busy ? t('loading') : t('scanAim')}
+                  </Text>
+                </View>
+                <Button
+                  title={t('closeCamera')}
+                  variant="ghost"
+                  icon="close"
+                  onPress={() => setWebCam(false)}
+                  style={{ marginTop: space(2) }}
+                />
+              </View>
+            ) : (
+              <Button title={t('openCamera')} icon="camera" onPress={() => setWebCam(true)} />
+            )
           ) : !permission?.granted ? (
             <Card style={{ alignItems: 'center', gap: space(3), paddingVertical: space(6) }}>
               <Icon name="camera-outline" size={44} color={colors.primary} />

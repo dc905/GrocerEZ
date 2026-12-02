@@ -15,8 +15,11 @@ import 'react-native-reanimated';
 
 import { LangProvider } from '@/lib/i18n';
 import { ProfileProvider } from '@/lib/profile';
+import { setupWebApp } from '@/lib/pwa';
 import { SessionProvider } from '@/lib/session';
 import { colors, fonts } from '@/lib/theme';
+
+setupWebApp(); // web version only: manifest + home-screen icon tags
 
 export {
   // Catch any errors thrown by the Layout component.

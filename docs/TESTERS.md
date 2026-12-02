@@ -33,21 +33,17 @@ Apple doesn't allow installing an app from a link the way Android does. Two choi
 
 Until then, iPhone testers can use Option C.
 
-## Option C: the web version (free, works on any phone today)
+## Option C: the web version (free, works on any phone today) ⭐ for iPhones
 
-The app also runs in a browser. The camera scanner isn't available there, but typing the barcode digits, Compare, Chef, the List and Profile all work.
+Send testers the **grocerez-web** link (set up in `docs/DEPLOY.md`, section 3). Everything works there, including the camera barcode scanner.
 
-1. Build it with the hosted API:
-   ```bash
-   cd mobile
-   EXPO_PUBLIC_API_URL=https://grocerez-api.onrender.com npx expo export --platform web
-   ```
-2. On Render: **New → Static Site**, same repo, root directory `mobile`, build command `npm ci && npx expo export --platform web`, publish directory `dist`, environment variable `EXPO_PUBLIC_API_URL` = your API URL. Add a rewrite rule `/*` → `/index.html` so links like `/chef` work.
-3. Testers open the link and tap **Share → Add to Home Screen**.
+- **iPhone:** the Home screen shows "Mets GrocerEZ sur ton téléphone" → **Comment faire** → a 3-step guide (Share → Sur l'écran d'accueil → Ajouter). After that it opens like an app, full screen, with its own icon.
+- **Android:** the same card has an **Installer** button (Chrome's own install).
+- "Plus tard" hides the card for a week. It never shows once the app is installed.
 
 ## What to tell testers
 
-> Salut ! Voici GrocerEZ, l'app que je construis. Écris ton prénom pour commencer (pas besoin de courriel). Quand tu fais l'épicerie, scanne 4-5 produits et entre le prix que tu vois sur l'étiquette : c'est ce qui rend l'app utile pour tout le monde. Dis-moi ce qui est mêlant ou brisé !
+> Salut ! Voici GrocerEZ, l'app que je construis : [lien]. Sur iPhone, ouvre-le dans Safari et touche « Comment faire » pour l'ajouter à ton écran d'accueil. Écris ton prénom pour commencer (pas besoin de courriel). Quand tu fais l'épicerie, scanne 4-5 produits et entre le prix que tu vois sur l'étiquette : c'est ce qui rend l'app utile pour tout le monde. Dis-moi ce qui est mêlant ou brisé !
 
 - Their account starts as a **guest** on that phone. To keep it if they change phones: Profile → *Sauvegarder mon compte*.
 - Prices are shared **without their name**.

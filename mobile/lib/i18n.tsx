@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { api } from './api';
+import { APP_NAME } from './brand';
 import { useSession } from './session';
 import type { Lang } from './types';
 
@@ -167,7 +168,7 @@ const STRINGS = {
   allStores: ['Total par épicerie', 'Total by store'],
   checked: ['Dans le panier', 'In the cart'],
   // Savings (Home)
-  savedTitle: ['Économisé avec GrocerEZ', 'Saved with GrocerEZ'],
+  savedTitle: ['Économisé avec {app}', 'Saved with {app}'],
   savedThisMonth: ['ce mois-ci', 'this month'],
   savedTotal: ['au total', 'in total'],
   savedPurchases: ['{n} achats suivis', '{n} purchases tracked'],
@@ -230,7 +231,7 @@ const STRINGS = {
   sourceManual: ['entré à la main', 'entered by hand'],
 
   // Welcome / account
-  welcomeTitle: ['Bienvenue sur GrocerEZ', 'Welcome to GrocerEZ'],
+  welcomeTitle: ['Bienvenue sur {app}', 'Welcome to {app}'],
   welcomeTagline: [
     'Les vrais prix d’épicerie à Montréal, partagés par des gens comme toi. Et des repas pas chers avec.',
     'Real Montreal grocery prices, shared by people like you. Plus cheap meals to go with them.',
@@ -290,8 +291,8 @@ const STRINGS = {
   // Scan
   scanAim: ['Vise le code-barres d’un produit', 'Point at a product barcode'],
   cameraPermission: [
-    'GrocerEZ utilise la caméra seulement pour lire les codes-barres. Aucune photo n’est envoyée.',
-    'GrocerEZ only uses the camera to read barcodes. No photo is sent.',
+    '{app} utilise la caméra seulement pour lire les codes-barres. Aucune photo n’est envoyée.',
+    '{app} only uses the camera to read barcodes. No photo is sent.',
   ],
   allowCamera: ['Autoriser la caméra', 'Allow the camera'],
   typeBarcode: ['ou tape les chiffres du code-barres', 'or type the barcode digits'],
@@ -314,8 +315,8 @@ const STRINGS = {
   ],
   orSearch: ['Ou cherche un produit', 'Or search for a product'],
   webNoCamera: [
-    'La caméra n’est pas offerte dans l’aperçu web : tape le code-barres.',
-    'The camera isn’t available in the web preview: type the barcode.',
+    'Ce navigateur ne donne pas accès à la caméra : tape le code-barres.',
+    'This browser doesn’t give access to the camera: type the barcode.',
   ],
   badBarcode: ['Ce n’est pas un code-barres de produit.', 'That isn’t a product barcode.'],
 
@@ -360,6 +361,45 @@ const STRINGS = {
   ],
   nutritionFromProduct: ['Valeurs du produit (Open Food Facts)', 'This product’s values (Open Food Facts)'],
   noPriceYet: ['Pas encore de prix. Tu l’as vu en magasin ?', 'No price yet. Seen it in a store?'],
+
+  // Install the web version
+  installTitle: ['Mets {app} sur ton téléphone', 'Put {app} on your phone'],
+  installText: [
+    'Une icône sur ton écran d’accueil, en plein écran, comme une vraie app. Gratuit.',
+    'An icon on your home screen, full screen, like a real app. Free.',
+  ],
+  installHow: ['Comment faire', 'Show me how'],
+  installNow: ['Installer', 'Install'],
+  later: ['Plus tard', 'Later'],
+  gotIt: ['Compris', 'Got it'],
+  installGuideTitle: ['Ajouter {app} à ton écran d’accueil', 'Add {app} to your home screen'],
+  installOpenSafari: [
+    'Pour le meilleur résultat, ouvre ce lien dans Safari, puis suis ces étapes.',
+    'For the best result, open this link in Safari, then follow these steps.',
+  ],
+  installStep1: ['Touche Partager', 'Tap Share'],
+  installStep1Text: [
+    'Le carré avec une flèche vers le haut, en bas de Safari (ou dans le menu ⋯).',
+    'The square with an arrow pointing up, at the bottom of Safari (or in the ⋯ menu).',
+  ],
+  installStep2: ['Sur l’écran d’accueil', 'Add to Home Screen'],
+  installStep2Text: [
+    'Fais défiler la liste vers le bas si tu ne le vois pas.',
+    'Scroll down the list if you don’t see it.',
+  ],
+  installStep3: ['Touche Ajouter', 'Tap Add'],
+  installStep3Text: [
+    'En haut à droite. L’icône apparaît sur ton écran d’accueil.',
+    'Top right. The icon appears on your home screen.',
+  ],
+
+  // Web camera scanner
+  openCamera: ['Ouvrir la caméra', 'Open the camera'],
+  closeCamera: ['Fermer la caméra', 'Close the camera'],
+  cameraBlocked: [
+    'Caméra non disponible. Autorise-la dans les réglages du navigateur, ou tape le code-barres.',
+    'Camera not available. Allow it in your browser settings, or type the barcode.',
+  ],
 } as const;
 
 // Allergen / diet labels (keys match backend/app/dietary.py)
@@ -400,7 +440,7 @@ export type StringKey = keyof typeof STRINGS;
 
 export function translate(lang: Lang, key: StringKey, vars?: Record<string, string | number>): string {
   let s: string = STRINGS[key][lang === 'fr' ? 0 : 1];
-  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v));
+  for (const [k, v] of Object.entries({ app: APP_NAME, ...vars })) s = s.split(`{${k}}`).join(String(v));
   return s;
 }
 
